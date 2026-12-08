@@ -21,7 +21,9 @@ export class AppService {
     'report:gender',
     'report:ages',
     'report:timezones',
-    'report:device_types'
+    'report:device_types',
+    'report:new_deeds',
+    'report:deed_categories'
   ];
 
   constructor(

@@ -1,6 +1,7 @@
 import { Logger } from '../logger/logger.service';
 import { EmailService } from '../email/email.service';
 import { RedisService } from '../database/redis/redis.service';
+import { AnalyticsFilterInterface } from '../users/users.interface';
 import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
 import { PostgresService } from '../database/postgres/postgres.service';
 import { TrackVisitorsDto, VisitorAnalyticsDto, VisitorEmailsDto, VisitorMessagesDto } from './visitors.dto';
@@ -8,6 +9,61 @@ import { AnalyticsAssociationResponse, AnalyticsSummaryResponse, AnalyticsTableR
 
 @Injectable()
 export class VisitorService {
+
+  private readonly visitorColumns = {
+    id: 'id',
+    clicks: 'clicks',
+    timezone: 'timezone',
+    device_type: 'device_type',
+    navigations: 'navigations',
+    anonymous_id: 'anonymous_id',
+    last_visited: 'last_visited',
+    number_of_visits: 'number_of_visits',
+  };
+
+  private readonly messageColumns = {
+    id: 'id',
+    name: 'name',
+    email: 'email',
+    phone: 'phone',
+    subject: 'subject',
+    message: 'message',
+    visitor_id: 'visitor_id',
+    created_at: 'created_at',
+  };
+
+  private readonly emailColumns = {
+    id: 'id',
+    email: 'email',
+    visitor_id: 'visitor_id',
+    created_at: 'created_at'
+  };
+
+  private readonly userAssociationColumns = {
+    id: 't.id',
+    dob: 't.dob',
+    gender: 't.gender',
+    created_at: 't.created_at',
+    last_login_at: 't.last_login_at',
+    email_verified: 't.email_verified',
+    two_factor_enabled: 't.two_factor_enabled',
+  };
+
+  private readonly messageAssociationColumns = {
+    id: 't.id',
+    name: 't.name',
+    email: 't.email',
+    phone: 't.phone',
+    subject: 't.subject',
+    message: 't.message',
+    created_at: 't.created_at',
+  };
+
+  private readonly emailAssociationColumns = {
+    id: 't.id',
+    email: 't.email',
+    created_at: 't.created_at',
+  };
 
   constructor(
     private readonly loggerService: Logger,
@@ -58,19 +114,19 @@ export class VisitorService {
       const { type, anonymous_id, page = 1, limit = 20 } = query;
       switch (type) {
         case 'summary':
-          return this.analyticsSummary();
+          return this.analyticsSummary(this.buildFilter(query, this.visitorColumns));
         case 'users_association':
-          return this.analyticsAssociation(this.requireAnonymousId(anonymous_id), 'users', 't.id, t.gender, t.dob, t.email_verified, t.two_factor_enabled, t.last_login_at, t.created_at');
+          return this.analyticsAssociation(this.requireAnonymousId(anonymous_id), 'users', 't.id, t.gender, t.dob, t.email_verified, t.two_factor_enabled, t.last_login_at, t.created_at', this.buildFilter(query, this.userAssociationColumns, 2, ['type', 'anonymous_id', 'page', 'limit']));
         case 'messages_association':
-          return this.analyticsAssociation(this.requireAnonymousId(anonymous_id), 'visitor_messages', 't.id, t.name, t.email, t.subject, t.phone, t.message, t.created_at');
+          return this.analyticsAssociation(this.requireAnonymousId(anonymous_id), 'visitor_messages', 't.id, t.name, t.email, t.subject, t.phone, t.message, t.created_at', this.buildFilter(query, this.messageAssociationColumns, 2, ['type', 'anonymous_id', 'page', 'limit']));
         case 'emails_association':
-          return this.analyticsAssociation(this.requireAnonymousId(anonymous_id), 'visitor_emails', 't.id, t.email, t.created_at');
+          return this.analyticsAssociation(this.requireAnonymousId(anonymous_id), 'visitor_emails', 't.id, t.email, t.created_at', this.buildFilter(query, this.emailAssociationColumns, 2, ['type', 'anonymous_id', 'page', 'limit']));
         case 'visitors_table':
-          return this.analyticsTable('visitors', 'last_visited DESC NULLS LAST, id DESC', page, limit);
+          return this.analyticsTable('visitors', 'last_visited DESC NULLS LAST, id DESC', page, limit, this.visitorColumns, query);
         case 'visitor_messages_table':
-          return this.analyticsTable('visitor_messages', 'created_at DESC, id DESC', page, limit);
+          return this.analyticsTable('visitor_messages', 'created_at DESC, id DESC', page, limit, this.messageColumns, query);
         case 'visitor_emails_table':
-          return this.analyticsTable('visitor_emails', 'created_at DESC, id DESC', page, limit);
+          return this.analyticsTable('visitor_emails', 'created_at DESC, id DESC', page, limit, this.emailColumns, query);
         default:
           this.loggerService.error('Invalid analytics type', HttpStatus.BAD_REQUEST);
           throw new HttpException('Invalid analytics type', HttpStatus.BAD_REQUEST);
@@ -147,7 +203,7 @@ export class VisitorService {
 
   // helper functions
 
-  private async analyticsSummary(): Promise<AnalyticsSummaryResponse> {
+  private async analyticsSummary(filter: AnalyticsFilterInterface): Promise<AnalyticsSummaryResponse> {
     this.loggerService.log('analyticsSummary {helper}');
     const [[totals], devices, timezones] = await Promise.all([
       this.postgresService.query<{ clicks: number; navigations: number; visitors: number; visits: number }>(`
@@ -156,22 +212,23 @@ export class VisitorService {
           COALESCE(SUM(clicks), 0)::int AS clicks,
           COALESCE(SUM(navigations), 0)::int AS navigations,
           COALESCE(SUM(number_of_visits), 0)::int AS visits
-        FROM visitors;
-      `),
+        FROM visitors
+        ${this.whereClause(filter.conditions)};
+      `, filter.params),
       this.postgresService.query<{ device_type: string; count: number }>(`
         SELECT device_type, COUNT(*)::int AS count
         FROM visitors
-        WHERE device_type IS NOT NULL
+        ${this.whereClause(filter.conditions, ['device_type IS NOT NULL'])}
         GROUP BY device_type
         ORDER BY count DESC, device_type ASC;
-      `),
+      `, filter.params),
       this.postgresService.query<{ timezone: string; count: number }>(`
         SELECT timezone, COUNT(*)::int AS count
         FROM visitors
-        WHERE timezone IS NOT NULL
+        ${this.whereClause(filter.conditions, ['timezone IS NOT NULL'])}
         GROUP BY timezone
         ORDER BY count DESC, timezone ASC;
-      `)
+      `, filter.params)
     ]);
     return {
       summary: {
@@ -194,31 +251,34 @@ export class VisitorService {
     return anonymous_id;
   }
 
-  private async analyticsAssociation(anonymous_id: string, table: 'users' | 'visitor_messages' | 'visitor_emails', columns: string): Promise<AnalyticsAssociationResponse<any>> {
+  private async analyticsAssociation(anonymous_id: string, table: 'users' | 'visitor_messages' | 'visitor_emails', columns: string, filter: AnalyticsFilterInterface): Promise<AnalyticsAssociationResponse<any>> {
     this.loggerService.log(`analyticsAssociation {helper} table=${table} anonymous_id=${anonymous_id}`);
     const rows = await this.postgresService.query<any>(`
       SELECT ${columns}
       FROM ${table} t
       JOIN visitors v ON v.id = t.visitor_id
-      WHERE v.anonymous_id = $1
+      ${this.whereClause(filter.conditions, ['v.anonymous_id = $1'])}
       ORDER BY t.id ASC;
-    `, [anonymous_id]);
+    `, [anonymous_id, ...filter.params]);
     return { anonymous_id, details: rows };
   }
 
-  private async analyticsTable(table: 'visitors' | 'visitor_messages' | 'visitor_emails', orderBy: string, page: number, limit: number): Promise<AnalyticsTableResponse<any>> {
+  private async analyticsTable(table: 'visitors' | 'visitor_messages' | 'visitor_emails', orderBy: string, page: number, limit: number, columns: Record<string, string>, query: VisitorAnalyticsDto): Promise<AnalyticsTableResponse<any>> {
     this.loggerService.log(`analyticsTable {helper} table=${table} page=${page} limit=${limit}`);
     const offset = (page - 1) * limit;
+    const filter = this.buildFilter(query, columns, 3);
+    const countFilter = this.buildFilter(query, columns, 1);
     const [rows, [totals]] = await Promise.all([
       this.postgresService.query<any>(`
         SELECT *
         FROM ${table}
+        ${this.whereClause(filter.conditions)}
         ORDER BY ${orderBy}
         LIMIT $1 OFFSET $2;
-      `, [limit, offset]),
+      `, [limit, offset, ...filter.params]),
       this.postgresService.query<{ total: number }>(`
-        SELECT COUNT(*)::int AS total FROM ${table};
-      `)
+        SELECT COUNT(*)::int AS total FROM ${table} ${this.whereClause(countFilter.conditions)};
+      `, countFilter.params)
     ]);
     return {
       rows,
@@ -226,5 +286,45 @@ export class VisitorService {
       page,
       limit
     };
+  }
+
+  // helper functions
+
+  private buildFilter(query: VisitorAnalyticsDto, columns: Record<string, string>, startIndex = 1, skip: string[] = ['type', 'page', 'limit']): AnalyticsFilterInterface {
+    this.loggerService.log('buildFilter {helper}');
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+    const bind = (value: unknown): string => {
+      params.push(value);
+      return `$${startIndex + params.length - 1}`;
+    };
+    for (const [key, value] of Object.entries(query)) {
+      if (value === undefined || skip.includes(key)) {
+        continue;
+      }
+      const [, name, op] = key.match(/^(.+?)(?:_(min|max|from|to|search))?$/)!;
+      const column = columns[name];
+      if (!column) {
+        this.loggerService.error(`Unsupported filter for this analytics type: ${key}`, HttpStatus.BAD_REQUEST);
+        throw new HttpException(`Unsupported filter for this analytics type: ${key}`, HttpStatus.BAD_REQUEST);
+      }
+      if (op === 'search') {
+        conditions.push(`${column}::text ILIKE ${bind(`%${String(value).replace(/[\\%_]/g, '\\$&')}%`)}`);
+      } else if (op === 'min' || op === 'from') {
+        conditions.push(`${column} >= ${bind(value)}`);
+      } else if (op === 'max') {
+        conditions.push(`${column} <= ${bind(value)}`);
+      } else if (op === 'to') {
+        conditions.push(/^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? `${column} < (${bind(value)}::date + 1)` : `${column} <= ${bind(value)}`);
+      } else {
+        conditions.push(`${column} = ${bind(value)}`);
+      }
+    }
+    return { conditions, params };
+  }
+
+  private whereClause(conditions: string[], fixed: string[] = []): string {
+    const all = [...fixed, ...conditions];
+    return all.length ? `WHERE ${all.join(' AND ')}` : '';
   }
 }

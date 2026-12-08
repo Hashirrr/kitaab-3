@@ -27,6 +27,8 @@ const reportKeys = [
   'report:ages',
   'report:timezones',
   'report:device_types',
+  'report:new_deeds',
+  'report:deed_categories',
 ];
 
 async function createTestApp(options?: {

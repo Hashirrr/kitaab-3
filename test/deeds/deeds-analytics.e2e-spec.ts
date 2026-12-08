@@ -43,6 +43,7 @@ describe('DeedsController (e2e) - GET /deeds/analytics', () => {
       const deedItemRow = {
         deed_item_id: 1,
         deed_id: 5,
+        category_type: 'hasanaat',
         parent_deed_item_id: null,
         display_order: 0,
         hide_type: 'none',
@@ -65,7 +66,8 @@ describe('DeedsController (e2e) - GET /deeds/analytics', () => {
       });
       expect(postgresQueryMock).toHaveBeenCalledTimes(2);
       expect(postgresQueryMock.mock.calls[0][0]).toMatch(/FROM deed_items\b/);
-      expect(postgresQueryMock.mock.calls[0][0]).toMatch(/deed_item_id, deed_id, parent_deed_item_id, display_order, hide_type, created_at/);
+      expect(postgresQueryMock.mock.calls[0][0]).toMatch(/di\.deed_item_id, di\.deed_id, d\.category_type, di\.parent_deed_item_id, di\.display_order, di\.hide_type, di\.created_at/);
+      expect(postgresQueryMock.mock.calls[0][0]).toMatch(/JOIN deeds d ON d\.deed_id = di\.deed_id/);
       expect(postgresQueryMock.mock.calls[0][0]).not.toMatch(/\bname\b/);
       expect(postgresQueryMock.mock.calls[0][0]).not.toMatch(/\bdescription\b/);
       expect(postgresQueryMock.mock.calls[0][0]).not.toMatch(/FROM deeds\b/);
@@ -84,6 +86,69 @@ describe('DeedsController (e2e) - GET /deeds/analytics', () => {
 
       expect(response.body).toEqual({ rows: [], total: 0, page: 1, limit: 20 });
       expect(postgresQueryMock.mock.calls[0][1]).toEqual([20, 0]);
+    });
+  });
+
+  describe('type=scales_table', () => {
+    it('GET /deeds/analytics?type=scales_table -> 200 with paginated scale items including deed_item_id', async () => {
+      const scaleRow = {
+        scale_item_id: 247,
+        scale_id: 87,
+        deed_item_id: 473,
+        name: 'YesYes',
+        description: 'Completed',
+        display_order: 3,
+        created_at: new Date('2026-12-01T13:44:58.698Z').toISOString(),
+      };
+      postgresQueryMock
+        .mockResolvedValueOnce([scaleRow])
+        .mockResolvedValueOnce([{ total: 1 }]);
+
+      const response = await request(app.getHttpServer())
+        .get('/deeds/analytics')
+        .query({ type: 'scales_table', page: 1, limit: 10 })
+        .expect(200);
+
+      expect(response.body).toEqual({ rows: [scaleRow], total: 1, page: 1, limit: 10 });
+      expect(postgresQueryMock.mock.calls[0][0]).toMatch(/si\.scale_items_id AS scale_item_id/);
+      expect(postgresQueryMock.mock.calls[0][0]).toMatch(/JOIN scales s ON s\.scale_id = si\.scale_id/);
+      expect(postgresQueryMock.mock.calls[0][0]).toMatch(/ORDER BY si\.created_at DESC, si\.scale_items_id DESC/);
+      expect(postgresQueryMock.mock.calls[0][1]).toEqual([10, 0]);
+    });
+
+    it('GET /deeds/analytics?type=scales_table -> 400 for an unsupported filter', async () => {
+      await request(app.getHttpServer())
+        .get('/deeds/analytics')
+        .query({ type: 'scales_table', category_type: 'hasanaat' })
+        .expect(400);
+    });
+  });
+
+  describe('type=records_table', () => {
+    it('GET /deeds/analytics?type=records_table -> 200 with paginated records', async () => {
+      const recordRow = {
+        record_id: 1031,
+        user_id: 12,
+        deed_item_id: 473,
+        scale_item_id: null,
+        count_value: 5,
+        date: '2026-12-01',
+        created_at: new Date('2026-12-01T13:44:58.698Z').toISOString(),
+      };
+      postgresQueryMock
+        .mockResolvedValueOnce([recordRow])
+        .mockResolvedValueOnce([{ total: 1 }]);
+
+      const response = await request(app.getHttpServer())
+        .get('/deeds/analytics')
+        .query({ type: 'records_table', user_id: 12 })
+        .expect(200);
+
+      expect(response.body).toEqual({ rows: [recordRow], total: 1, page: 1, limit: 20 });
+      expect(postgresQueryMock.mock.calls[0][0]).toMatch(/FROM records r/);
+      expect(postgresQueryMock.mock.calls[0][0]).toMatch(/WHERE r\.user_id = \$3/);
+      expect(postgresQueryMock.mock.calls[0][0]).toMatch(/ORDER BY r\.created_at DESC, r\.record_id DESC/);
+      expect(postgresQueryMock.mock.calls[0][1]).toEqual([20, 0, 12]);
     });
   });
 

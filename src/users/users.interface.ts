@@ -67,3 +67,8 @@ export interface VisitorsAssociationResponse {
   id: string;
   details: VisitorAssociationRow[];
 };
+
+export interface AnalyticsFilterInterface {
+  params: unknown[];
+  conditions: string[];
+};

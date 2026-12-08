@@ -28,8 +28,10 @@ async function bootstrap(): Promise<void> {
       'http://localhost:3000',
       'https://www.kitaab.me',
       'https://staging.kitaab.me',
-      'https://backoffice.kitaab.me',
-      'https://kitaab-1-phi.vercel.app'
+      'https://kitaab-1.vercel.app',
+      'https://kitaab-2.vercel.app',
+      'https://kitaab-3.vercel.app',
+      'https://backoffice.kitaab.me'
     ],
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],

@@ -55,9 +55,9 @@ export class EmailService {
     const template = await readFile(template_path, 'utf-8');
     let reset_action: string;
     if (reset_link) {
-      reset_action = `<a href="${reset_link}" style="display:inline-block;padding:12px 24px;font-size:14px;font-weight:600;text-decoration:none;border-radius:8px;color:#f0f0f0;background-color:#646464;">Reset password</a>`;
+      reset_action = `<a href="${reset_link}" style="display:inline-block;padding:10px 24px;font-size:16px;font-weight:600;text-decoration:none;border-radius:6px;color:#f0f0f0;background-color:#3c3c3c;">Reset password</a>`;
     } else {
-      reset_action = '<p style="margin:0;font-size:13px;color:#787878;">If you still need access, try requesting another reset from the app.</p>';
+      reset_action = '<p style="margin:0;font-size:13px;color:#505050;">If you still need access, try requesting another reset from the app.</p>';
     }
     const html = template
       .replaceAll('{{name}}', full_name)
@@ -145,11 +145,11 @@ export class EmailService {
     const buildRows = (entries: Record<string, number>, emptyLabel: string): string => {
       const keys = Object.keys(entries);
       if (keys.length === 0) {
-        return `<tr><td style="padding:14px 16px;font-size:14px;color:#a0a0a0;">${emptyLabel}</td></tr>`;
+        return `<tr><td style="padding:14px 16px;font-size:14px;color:#646464;">${emptyLabel}</td></tr>`;
       }
       return keys.map((key, index) => {
-        const border = index === keys.length - 1 ? '' : 'border-bottom:1px dashed #dcdcdc;';
-        return `<tr><td style="padding:14px 16px;${border}font-size:14px;color:#787878;">${key}</td><td align="right" style="padding:14px 16px;${border}font-size:14px;font-weight:600;color:#5a5a5a;">${number(entries[key])}</td></tr>`;
+        const border = index === keys.length - 1 ? '' : 'border-bottom:1px solid #dcdcdc;';
+        return `<tr><td style="padding:14px 16px;${border}font-size:14px;color:#505050;">${key}</td><td align="right" style="padding:14px 16px;${border}font-size:14px;font-weight:600;color:#3c3c3c;">${number(entries[key])}</td></tr>`;
       }).join('');
     };
     const html = template

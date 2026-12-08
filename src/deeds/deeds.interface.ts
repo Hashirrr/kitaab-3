@@ -4,7 +4,7 @@ export type DeedCategoryType = 'hasanaat' | 'saiyyiaat';
 
 export type DeedType = 'scale' | 'count';
 export type HideType = 'none' | 'hide_from_all' | 'hide_from_graphs';
-export type DeedAnalyticsType = 'deeds_table' | 'category' | 'users_association' | 'visitors_association' | 'parent_deed_association';
+export type DeedAnalyticsType = 'deeds_table' | 'scales_table' | 'records_table' | 'category' | 'users_association' | 'visitors_association' | 'parent_deed_association';
 
 export interface DeedQueryInterface {
   deed_id: number;
@@ -43,6 +43,7 @@ export interface DeedTableRow {
   hide_type: HideType;
   deed_item_id: number;
   display_order: number;
+  category_type: DeedCategoryType;
   parent_deed_item_id: number | null;
 }
 
@@ -51,6 +52,40 @@ export interface DeedTableResponse {
   limit: number;
   total: number;
   rows: DeedTableRow[];
+}
+
+export interface ScaleTableRow {
+  name: string;
+  scale_id: number;
+  created_at: Date;
+  deed_item_id: number;
+  scale_item_id: number;
+  display_order: number;
+  description: string | null;
+}
+
+export interface ScaleTableResponse {
+  page: number;
+  limit: number;
+  total: number;
+  rows: ScaleTableRow[];
+}
+
+export interface RecordTableRow {
+  date: string;
+  user_id: number;
+  record_id: number;
+  created_at: Date;
+  deed_item_id: number;
+  count_value: number | null;
+  scale_item_id: number | null;
+}
+
+export interface RecordTableResponse {
+  page: number;
+  limit: number;
+  total: number;
+  rows: RecordTableRow[];
 }
 
 export interface DeedRatioResponse {

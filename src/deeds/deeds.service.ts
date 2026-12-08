@@ -4,12 +4,71 @@ import type { AuthenticatedRequest } from '../auth/auth.interface';
 import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
 import { PostgresService } from '../database/postgres/postgres.service';
 import { TransactionClient } from '../database/postgres/postgres.interface';
-import { UserTableRow, VisitorAssociationRow } from '../users/users.interface';
+import { AnalyticsFilterInterface, UserTableRow, VisitorAssociationRow } from '../users/users.interface';
 import { CreateDeedItemDto, DeedAnalyticsDto, ReorderDeedItemsDto, UpdateDeedItemDto } from './deeds.dto';
-import { DeedCategoryType, DeedItemQueryInterface, DeedItemResult, DeedQueryInterface, DeedRatioResponse, DeedTableResponse, DeedTableRow, FlatDeedItemNode, ParentDeedAssociationResponse, UsersAssociationResponse, VisitorsAssociationResponse } from './deeds.interface';
+import { DeedCategoryType, DeedItemQueryInterface, DeedItemResult, DeedQueryInterface, DeedRatioResponse, DeedTableResponse, DeedTableRow, FlatDeedItemNode, ScaleTableResponse, ScaleTableRow, RecordTableResponse, RecordTableRow, ParentDeedAssociationResponse, UsersAssociationResponse, VisitorsAssociationResponse } from './deeds.interface';
 
 @Injectable()
 export class DeedsService {
+
+  private readonly deedItemColumns = {
+    deed_id: 'di.deed_id',
+    hide_type: 'di.hide_type',
+    created_at: 'di.created_at',
+    deed_item_id: 'di.deed_item_id',
+    display_order: 'di.display_order',
+    category_type: 'd.category_type',
+    parent_deed_item_id: 'di.parent_deed_item_id'
+  };
+
+  private readonly scaleItemColumns = {
+    created_at: 'si.created_at',
+    deed_item_id: 's.deed_item_id',
+    display_order: 'si.display_order'
+  };
+
+  private readonly recordColumns = {
+    user_id: 'r.user_id',
+    created_at: 'r.created_at',
+    deed_item_id: 'r.deed_item_id',
+    scale_item_id: 'r.scale_item_id'
+  };
+
+  private readonly parentDeedItemColumns = {
+    deed_id: 'parent.deed_id',
+    hide_type: 'parent.hide_type',
+    created_at: 'parent.created_at',
+    category_type: 'pd.category_type',
+    deed_item_id: 'parent.deed_item_id',
+    display_order: 'parent.display_order',
+    parent_deed_item_id: 'parent.parent_deed_item_id'
+  };
+
+  private readonly categoryColumns = {
+    category_type: 'd.category_type'
+  };
+
+  private readonly userColumns = {
+    dob: 'u.dob',
+    user_id: 'u.id',
+    gender: 'u.gender',
+    visitor_id: 'u.visitor_id',
+    created_at: 'u.created_at',
+    last_login_at: 'u.last_login_at',
+    email_verified: 'u.email_verified',
+    two_factor_enabled: 'u.two_factor_enabled'
+  };
+
+  private readonly visitorColumns = {
+    visitor_id: 'v.id',
+    clicks: 'v.clicks',
+    timezone: 'v.timezone',
+    device_type: 'v.device_type',
+    navigations: 'v.navigations',
+    last_visited: 'v.last_visited',
+    anonymous_id: 'v.anonymous_id',
+    number_of_visits: 'v.number_of_visits'
+  };
 
   constructor(
     private readonly loggerService: Logger,
@@ -46,11 +105,11 @@ export class DeedsService {
           }
         }
         await this.bulkInsertDeedItemTree(client, deed_id, parent_deed_item_id, flat);
-        this.redisService.incrementBy('report:new_deeds', 1)
-          .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
-        this.redisService.incrementInHash('report:deed_categories', category, 1)
-          .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
       });
+      this.redisService.incrementBy('report:new_deeds', 1)
+        .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
+      this.redisService.incrementInHash('report:deed_categories', category, 1)
+        .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
       throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -272,41 +331,91 @@ export class DeedsService {
     }
   }
 
-  async deedAnalytics(query: DeedAnalyticsDto): Promise<DeedTableResponse | DeedRatioResponse | UsersAssociationResponse | VisitorsAssociationResponse | ParentDeedAssociationResponse> {
+  async deedAnalytics(query: DeedAnalyticsDto): Promise<DeedTableResponse | ScaleTableResponse | RecordTableResponse | DeedRatioResponse | UsersAssociationResponse | VisitorsAssociationResponse | ParentDeedAssociationResponse> {
     try {
       this.loggerService.log('deedAnalytics {controller}');
       const { type, id, page = 1, limit = 20 } = query;
       if (type === 'deeds_table') {
         const offset = (page - 1) * limit;
+        const filter = this.buildFilter(query, this.deedItemColumns, 3);
+        const countFilter = this.buildFilter(query, this.deedItemColumns, 1);
         const [rows, [totals]] = await Promise.all([
           this.postgresService.query<DeedTableRow>(`
-            SELECT deed_item_id, deed_id, parent_deed_item_id, display_order, hide_type, created_at
-            FROM deed_items
-            ORDER BY created_at DESC, deed_item_id DESC
+            SELECT di.deed_item_id, di.deed_id, d.category_type, di.parent_deed_item_id, di.display_order, di.hide_type, di.created_at
+            FROM deed_items di
+            JOIN deeds d ON d.deed_id = di.deed_id
+            ${this.whereClause(filter.conditions)}
+            ORDER BY di.created_at DESC, di.deed_item_id DESC
             LIMIT $1 OFFSET $2;
-          `, [limit, offset]),
+          `, [limit, offset, ...filter.params]),
           this.postgresService.query<{ total: number }>(`
-            SELECT COUNT(*)::int AS total FROM deed_items;
-          `)
+            SELECT COUNT(*)::int AS total FROM deed_items di JOIN deeds d ON d.deed_id = di.deed_id ${this.whereClause(countFilter.conditions)};
+          `, countFilter.params)
+        ]);
+        return { rows, total: Number(totals?.total ?? 0), page, limit };
+      }
+      if (type === 'scales_table') {
+        const offset = (page - 1) * limit;
+        const filter = this.buildFilter(query, this.scaleItemColumns, 3);
+        const countFilter = this.buildFilter(query, this.scaleItemColumns, 1);
+        const [rows, [totals]] = await Promise.all([
+          this.postgresService.query<ScaleTableRow>(`
+            SELECT si.scale_items_id AS scale_item_id, si.scale_id, s.deed_item_id, si.name, si.description, si.display_order, si.created_at
+            FROM scale_items si
+            JOIN scales s ON s.scale_id = si.scale_id
+            ${this.whereClause(filter.conditions)}
+            ORDER BY si.created_at DESC, si.scale_items_id DESC
+            LIMIT $1 OFFSET $2;
+          `, [limit, offset, ...filter.params]),
+          this.postgresService.query<{ total: number }>(`
+            SELECT COUNT(*)::int AS total
+            FROM scale_items si
+            JOIN scales s ON s.scale_id = si.scale_id
+            ${this.whereClause(countFilter.conditions)};
+          `, countFilter.params)
+        ]);
+        return { rows, total: Number(totals?.total ?? 0), page, limit };
+      }
+      if (type === 'records_table') {
+        const offset = (page - 1) * limit;
+        const filter = this.buildFilter(query, this.recordColumns, 3);
+        const countFilter = this.buildFilter(query, this.recordColumns, 1);
+        const [rows, [totals]] = await Promise.all([
+          this.postgresService.query<RecordTableRow>(`
+            SELECT r.record_id, r.user_id, r.deed_item_id, r.scale_item_id, r.count_value, to_char(r.date, 'YYYY-MM-DD') AS date, r.created_at
+            FROM records r
+            ${this.whereClause(filter.conditions)}
+            ORDER BY r.created_at DESC, r.record_id DESC
+            LIMIT $1 OFFSET $2;
+          `, [limit, offset, ...filter.params]),
+          this.postgresService.query<{ total: number }>(`
+            SELECT COUNT(*)::int AS total FROM records r ${this.whereClause(countFilter.conditions)};
+          `, countFilter.params)
         ]);
         return { rows, total: Number(totals?.total ?? 0), page, limit };
       }
       if (type === 'category') {
-        const rows = await this.postgresService.query<{ category_type: string; count: number }>(`
+        const filter = this.buildFilter(query, this.categoryColumns);
+        const found = await this.postgresService.query<{ category_type: string; count: number }>(`
           SELECT
-          category_type,
-          COUNT(*)::int AS count
-            FROM deeds
-            GROUP BY category_type
-            ORDER BY count DESC, category_type ASC;
-        `);
-        const total = rows.reduce((sum, row) => sum + Number(row.count), 0);
+          d.category_type,
+          COUNT(di.deed_item_id)::int AS count
+            FROM deeds d
+            LEFT JOIN deed_items di ON di.deed_id = d.deed_id
+            ${this.whereClause(filter.conditions)}
+            GROUP BY d.category_type;
+        `, filter.params);
+        const wanted = query.category_type ? [query.category_type] : ['hasanaat', 'saiyyiaat'];
+        const rows = wanted
+          .map((category_type) => ({ category_type, count: Number(found.find((row) => row.category_type === category_type)?.count ?? 0) }))
+          .sort((a, b) => b.count - a.count || a.category_type.localeCompare(b.category_type));
+        const total = rows.reduce((sum, row) => sum + row.count, 0);
         return {
           total,
           distribution: rows.map((row) => ({
             category_type: row.category_type,
-            count: Number(row.count),
-            percentage: total === 0 ? 0 : Number(((Number(row.count) / total) * 100).toFixed(2))
+            count: row.count,
+            percentage: total === 0 ? 0 : Number(((row.count / total) * 100).toFixed(2))
           }))
         };
       }
@@ -315,13 +424,14 @@ export class DeedsService {
           this.loggerService.error('id is required for users_association', HttpStatus.BAD_REQUEST);
           throw new HttpException('id is required for users_association', HttpStatus.BAD_REQUEST);
         }
+        const filter = this.buildFilter(query, this.userColumns, 2);
         const rows = await this.postgresService.query<UserTableRow>(`
           SELECT u.id, u.visitor_id, u.gender, u.dob, u.email_verified, u.two_factor_enabled, u.last_login_at, u.created_at
           FROM users u
           JOIN deeds d ON d.user_id = u.id
           JOIN deed_items di ON di.deed_id = d.deed_id
-          WHERE di.deed_item_id = $1;
-        `, [id]);
+          ${this.whereClause(filter.conditions, ['di.deed_item_id = $1'])};
+        `, [id, ...filter.params]);
         return { id: Number(id), details: rows };
       }
       if (type === 'visitors_association') {
@@ -329,14 +439,15 @@ export class DeedsService {
           this.loggerService.error('id is required for visitors_association', HttpStatus.BAD_REQUEST);
           throw new HttpException('id is required for visitors_association', HttpStatus.BAD_REQUEST);
         }
+        const filter = this.buildFilter(query, this.visitorColumns, 2);
         const rows = await this.postgresService.query<VisitorAssociationRow>(`
           SELECT v.id, v.anonymous_id, v.timezone, v.device_type, v.clicks, v.navigations, v.number_of_visits, v.last_visited
           FROM visitors v
           JOIN users u ON u.visitor_id = v.id
           JOIN deeds d ON d.user_id = u.id
           JOIN deed_items di ON di.deed_id = d.deed_id
-          WHERE di.deed_item_id = $1;
-        `, [id]);
+          ${this.whereClause(filter.conditions, ['di.deed_item_id = $1'])};
+        `, [id, ...filter.params]);
         return { id: Number(id), details: rows };
       }
       if (type === 'parent_deed_association') {
@@ -344,12 +455,14 @@ export class DeedsService {
           this.loggerService.error('id is required for parent_deed_association', HttpStatus.BAD_REQUEST);
           throw new HttpException('id is required for parent_deed_association', HttpStatus.BAD_REQUEST);
         }
+        const filter = this.buildFilter(query, this.parentDeedItemColumns, 2);
         const rows = await this.postgresService.query<DeedTableRow>(`
-          SELECT parent.deed_item_id, parent.deed_id, parent.parent_deed_item_id, parent.display_order, parent.hide_type, parent.created_at
+          SELECT parent.deed_item_id, parent.deed_id, pd.category_type, parent.parent_deed_item_id, parent.display_order, parent.hide_type, parent.created_at
           FROM deed_items child
           JOIN deed_items parent ON parent.deed_item_id = child.parent_deed_item_id
-          WHERE child.deed_item_id = $1;
-        `, [id]);
+          JOIN deeds pd ON pd.deed_id = parent.deed_id
+          ${this.whereClause(filter.conditions, ['child.deed_item_id = $1'])};
+        `, [id, ...filter.params]);
         return { id: Number(id), details: rows };
       }
       this.loggerService.error('Invalid deed analytics type', HttpStatus.BAD_REQUEST);
@@ -361,6 +474,44 @@ export class DeedsService {
   }
 
   // helper functions
+
+  private buildFilter(query: DeedAnalyticsDto, columns: Record<string, string>, startIndex = 1, skip: string[] = ['type', 'id', 'page', 'limit']): AnalyticsFilterInterface {
+    this.loggerService.log('buildFilter {helper}');
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+    const bind = (value: unknown): string => {
+      params.push(value);
+      return `$${startIndex + params.length - 1}`;
+    };
+    for (const [key, value] of Object.entries(query)) {
+      if (value === undefined || skip.includes(key)) {
+        continue;
+      }
+      const [, name, op] = key.match(/^(.+?)(?:_(min|max|from|to|search))?$/)!;
+      const column = columns[name];
+      if (!column) {
+        this.loggerService.error(`Unsupported filter for this analytics type: ${key}`, HttpStatus.BAD_REQUEST);
+        throw new HttpException(`Unsupported filter for this analytics type: ${key}`, HttpStatus.BAD_REQUEST);
+      }
+      if (op === 'search') {
+        conditions.push(`${column}::text ILIKE ${bind(`%${String(value).replace(/[\\%_]/g, '\\$&')}%`)}`);
+      } else if (op === 'min' || op === 'from') {
+        conditions.push(`${column} >= ${bind(value)}`);
+      } else if (op === 'max') {
+        conditions.push(`${column} <= ${bind(value)}`);
+      } else if (op === 'to') {
+        conditions.push(/^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? `${column} < (${bind(value)}::date + 1)` : `${column} <= ${bind(value)}`);
+      } else {
+        conditions.push(`${column} = ${bind(value)}`);
+      }
+    }
+    return { conditions, params };
+  }
+
+  private whereClause(conditions: string[], fixed: string[] = []): string {
+    const all = [...fixed, ...conditions];
+    return all.length ? `WHERE ${all.join(' AND ')}` : '';
+  }
 
   private async getUserDeedId(client: TransactionClient, user_id: number, category: DeedCategoryType): Promise<number> {
     const rows = await client.query<DeedQueryInterface>(`

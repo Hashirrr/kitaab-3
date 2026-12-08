@@ -3,20 +3,24 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@8..32,100..900&display=swap" rel="stylesheet" />
+    <meta name="color-scheme" content="light only" />
+    <meta name="supported-color-schemes" content="light only" />
   <title>Your one-time password — Kitaab</title>
 </head>
-<body style="margin:0;padding:0;background-color:#f8f9fa;">
+<body style="margin:0;padding:0;background-color:#e6e6e6;">
   
   <div style="display:none;max-height:0;overflow:hidden;">Your Kitaab one-time password</div>
 
-  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#f8f9fa;">
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#e6e6e6;">
     <tr>
       <td align="center" style="padding:32px 16px;">
-        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:600px;border-radius:12px;overflow:hidden;border:1px solid #e6e6e6;background-color:#f0f0f0;box-shadow:0 2px 4px rgba(0,0,0,0.08);">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:600px;border-radius:12px;overflow:hidden;border:1px solid #dcdcdc;background-color:#f0f0f0;box-shadow:0 0 5px rgba(0,0,0,0.1);">
           
           <!-- Logo -->
           <tr>
-            <td align="center" style="padding:24px 28px 0 28px;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
+            <td align="center" style="padding:24px 28px 0 28px;font-family:'Google Sans Flex',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
               <a href="https://www.kitaab.me" style="text-decoration:none;">
                 <img src="https://www.kitaab.me/kitaab-logo.png" width="160" height="54" alt="Kitaab" border="0" style="display:block;width:160px;max-width:100%;height:auto;border:0;" />
               </a>
@@ -25,9 +29,9 @@
 
           <!-- Content -->
           <tr>
-            <td style="padding:16px 28px 8px 28px;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
-              <p style="margin:0 0 6px 0;font-size:11px;font-weight:600;letter-spacing:0.22em;text-transform:uppercase;color:#8c8c8c;">Verification</p>
-              <p style="margin:0;font-size:15px;line-height:1.6;color:#787878;">
+            <td style="padding:16px 28px 8px 28px;font-family:'Google Sans Flex',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
+              <p style="margin:0 0 6px 0;font-size:11px;font-weight:600;letter-spacing:0.22em;text-transform:uppercase;color:#646464;">Verification</p>
+              <p style="margin:0;font-size:15px;line-height:1.6;color:#505050;">
                 {{greeting}} use this one-time password to verify it’s you. It expires in {{expiresInMinutes}} minutes.
               </p>
             </td>
@@ -35,11 +39,11 @@
 
           <!-- OTP Box -->
           <tr>
-            <td style="padding:8px 28px 24px 28px;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
-              <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-radius:10px;background-color:#fafafa;border:1px solid #e6e6e6;">
+            <td style="padding:8px 28px 24px 28px;font-family:'Google Sans Flex',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-radius:8px;background-color:#e6e6e6;border:1px solid #dcdcdc;">
                 <tr>
                   <td align="center" style="padding:22px 16px 16px 16px;">
-                    <p style="margin:0 0 10px 0;font-size:12px;font-weight:600;color:#828282;">Your one-time password</p>
+                    <p style="margin:0 0 10px 0;font-size:12px;font-weight:600;color:#505050;">Your one-time password</p>
                     
                     <div style="display:inline-block;">
                       <!-- Hidden input for copying -->
@@ -48,8 +52,8 @@
 
                       <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;">
                         <tr>
-                          <td style="padding:6px 18px;border-radius:8px;border:1px solid #e6e6e6;background-color:#ffffff;">
-                            <p id="otpText" style="margin:0;font-size:24px;font-weight:700;line-height:1.2;letter-spacing:0.28em;color:#5a5a5a;font-family:ui-monospace,'Cascadia Mono','Segoe UI Mono',Menlo,Consolas,monospace;">
+                          <td style="padding:6px 18px;border-radius:8px;border:1px solid #dcdcdc;background-color:#f0f0f0;">
+                            <p id="otpText" style="margin:0;font-size:24px;font-weight:700;line-height:1.2;letter-spacing:0.28em;color:#3c3c3c;font-family:ui-monospace,'Cascadia Mono','Segoe UI Mono',Menlo,Consolas,monospace;">
                               {{otp}}
                             </p>
                           </td>
@@ -61,36 +65,36 @@
                 
                 <tr>
                   <td style="padding:0 16px 18px 16px;">
-                    <p style="margin:0;font-size:13px;line-height:1.6;text-align:center;color:#a0a0a0;">
+                    <p style="margin:0;font-size:13px;line-height:1.6;text-align:center;color:#646464;">
                       For your security, do not share this one-time password with anyone.
                     </p>
                   </td>
                 </tr>
               </table>
 
-              <p style="margin:18px 0 0 0;font-size:12px;line-height:1.5;color:#a0a0a0;">
+              <p style="margin:18px 0 0 0;font-size:12px;line-height:1.5;color:#646464;">
                 If you did not try to sign in, you can ignore this email or contact us at 
-                <a href="mailto:support@kitaab.me" style="color:#787878;text-decoration:underline;">support@kitaab.me</a>.
+                <a href="mailto:support@kitaab.me" style="color:#505050;text-decoration:underline;">support@kitaab.me</a>.
               </p>
             </td>
           </tr>
 
           <!-- Footer -->
           <tr>
-            <td style="padding:0 28px 28px 28px;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
+            <td style="padding:0 28px 28px 28px;font-family:'Google Sans Flex',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
               <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
                 <tr>
                   <td align="center" style="padding-top:4px;">
                     <a href="https://www.kitaab.me" 
-                       style="display:inline-block;padding:10px 22px;font-size:14px;font-weight:600;text-decoration:none;border-radius:5px;color:#f0f0f0;background-color:#646464;">
+                       style="display:inline-block;padding:10px 24px;font-size:16px;font-weight:600;text-decoration:none;border-radius:6px;color:#f0f0f0;background-color:#3c3c3c;">
                       Visit Kitaab
                     </a>
                   </td>
                 </tr>
               </table>
-              <p style="margin:20px 0 0 0;font-size:12px;line-height:1.5;text-align:center;color:#a0a0a0;">
+              <p style="margin:20px 0 0 0;font-size:12px;line-height:1.5;text-align:center;color:#646464;">
                 Kitaab — Islamic Deed Tracker<br>
-                <a href="mailto:support@kitaab.me" style="color:#787878;text-decoration:none;">support@kitaab.me</a>
+                <a href="mailto:support@kitaab.me" style="color:#505050;text-decoration:none;">support@kitaab.me</a>
               </p>
             </td>
           </tr>
