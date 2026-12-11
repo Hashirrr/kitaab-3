@@ -49,6 +49,9 @@ export class VisitorAnalyticsDto {
   @OptionalText()
   timezone_search?: string;
 
+  @OptionalText()
+  anonymous_id_search?: string;
+
   @OptionalEnum(['desktop', 'tablet', 'mobile'])
   device_type?: string;
 
@@ -81,6 +84,9 @@ export class VisitorAnalyticsDto {
 
   @OptionalText()
   name?: string;
+
+  @OptionalText()
+  from_search?: string;
 
   @OptionalText()
   name_search?: string;

@@ -23,8 +23,7 @@ describe('AuthController (e2e) - POST /auth/login', () => {
   const hmacEmailMock = jest.fn();
   const jwtSignAsyncMock = jest.fn();
   const postgresQueryMock = jest.fn();
-  const redisIncrementByMock = jest.fn(async () => undefined);
-  const redisIncrementInHashMock = jest.fn(async () => 1);
+  const redisAddToSetMock = jest.fn(async () => true);
 
   const validPayload = {
     email: 'muhammad@example.com',
@@ -46,8 +45,7 @@ describe('AuthController (e2e) - POST /auth/login', () => {
     hmacEmailMock.mockReset();
     jwtSignAsyncMock.mockReset();
     postgresQueryMock.mockReset();
-    redisIncrementByMock.mockClear();
-    redisIncrementInHashMock.mockClear();
+    redisAddToSetMock.mockClear();
     (compare as unknown as jest.Mock).mockReset();
 
     configGetMock.mockImplementation((key: string) => {
@@ -76,8 +74,7 @@ describe('AuthController (e2e) - POST /auth/login', () => {
         get: jest.fn(),
         del: jest.fn(),
         ping: jest.fn(),
-        incrementBy: redisIncrementByMock,
-        incrementInHash: redisIncrementInHashMock,
+        addToSet: redisAddToSetMock,
       })
       .overrideProvider(JwtService)
       .useValue({
@@ -290,9 +287,7 @@ describe('AuthController (e2e) - POST /auth/login', () => {
       type: 'access',
       email_verified: true,
     });
-    expect(redisIncrementByMock).toHaveBeenCalledWith('report:returning_users', 1);
-    expect(redisIncrementInHashMock).toHaveBeenCalledWith('report:gender', userRow.gender, 1);
-    expect(redisIncrementInHashMock).toHaveBeenCalledWith('report:ages', expect.any(String), 1);
+    expect(redisAddToSetMock).toHaveBeenCalledWith('report:active_users', userRow.id);
   });
 
   it('-> 200 and returns two_factor_enabled when 2FA enabled', async () => {
@@ -312,7 +307,6 @@ describe('AuthController (e2e) - POST /auth/login', () => {
       });
 
     expect(jwtSignAsyncMock).not.toHaveBeenCalled();
-    expect(redisIncrementByMock).not.toHaveBeenCalled();
-    expect(redisIncrementInHashMock).not.toHaveBeenCalled();
+    expect(redisAddToSetMock).not.toHaveBeenCalled();
   });
 });

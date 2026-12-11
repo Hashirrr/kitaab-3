@@ -91,17 +91,21 @@ export class VisitorService {
           last_visited = NOW()
         RETURNING number_of_visits
       `, [anonymous_id, timezone, device_type, clicks, navigations]);
-      const visitor = rows?.[0]?.number_of_visits === 1 ? 'new_visitors': 'returning_visitors';
-      this.redisService.incrementBy('report:clicks', clicks ?? 0)
-        .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
-      this.redisService.incrementBy('report:navigations', navigations ?? 0)
-        .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
-      this.redisService.incrementInHash('report:device_types', device_type, 1)
-        .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
-      this.redisService.incrementInHash('report:timezones', timezone, 1)
-        .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
-      this.redisService.incrementBy(`report:${visitor}`, 1)
-        .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
+      const log = (error: any) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+      this.redisService.incrementBy('report:clicks', clicks ?? 0).catch(log);
+      this.redisService.incrementBy('report:navigations', navigations ?? 0).catch(log);
+      if (rows?.[0]?.number_of_visits === 1) {
+        this.redisService.addToSet('report:new_visitors', anonymous_id).catch(log);
+      }
+      this.redisService.addToSet('report:visitors', anonymous_id)
+        .then(async (added) => {
+          if (!added) {
+            return;
+          }
+          await this.redisService.incrementInHash('report:device_types', device_type, 1);
+          await this.redisService.incrementInHash('report:timezones', timezone, 1);
+        })
+        .catch(log);
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
       throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -122,11 +126,11 @@ export class VisitorService {
         case 'emails_association':
           return this.analyticsAssociation(this.requireAnonymousId(anonymous_id), 'visitor_emails', 't.id, t.email, t.created_at', this.buildFilter(query, this.emailAssociationColumns, 2, ['type', 'anonymous_id', 'page', 'limit']));
         case 'visitors_table':
-          return this.analyticsTable('visitors', 'last_visited DESC NULLS LAST, id DESC', page, limit, this.visitorColumns, query);
+          return this.analyticsTable('visitors', 'id, anonymous_id, timezone, device_type, clicks, navigations, number_of_visits, last_visited, created_at', 'last_visited DESC NULLS LAST, id DESC', page, limit, this.visitorColumns, query);
         case 'visitor_messages_table':
-          return this.analyticsTable('visitor_messages', 'created_at DESC, id DESC', page, limit, this.messageColumns, query);
+          return this.analyticsTable('visitor_messages', 'id, name, email, subject, phone, message, created_at', 'created_at DESC, id DESC', page, limit, this.messageColumns, query);
         case 'visitor_emails_table':
-          return this.analyticsTable('visitor_emails', 'created_at DESC, id DESC', page, limit, this.emailColumns, query);
+          return this.analyticsTable('visitor_emails', 'id, email, created_at', 'created_at DESC, id DESC', page, limit, this.emailColumns, query);
         default:
           this.loggerService.error('Invalid analytics type', HttpStatus.BAD_REQUEST);
           throw new HttpException('Invalid analytics type', HttpStatus.BAD_REQUEST);
@@ -260,17 +264,17 @@ export class VisitorService {
       ${this.whereClause(filter.conditions, ['v.anonymous_id = $1'])}
       ORDER BY t.id ASC;
     `, [anonymous_id, ...filter.params]);
-    return { anonymous_id, details: rows };
+    return { details: rows };
   }
 
-  private async analyticsTable(table: 'visitors' | 'visitor_messages' | 'visitor_emails', orderBy: string, page: number, limit: number, columns: Record<string, string>, query: VisitorAnalyticsDto): Promise<AnalyticsTableResponse<any>> {
+  private async analyticsTable(table: 'visitors' | 'visitor_messages' | 'visitor_emails', columnList: string, orderBy: string, page: number, limit: number, columns: Record<string, string>, query: VisitorAnalyticsDto): Promise<AnalyticsTableResponse<any>> {
     this.loggerService.log(`analyticsTable {helper} table=${table} page=${page} limit=${limit}`);
     const offset = (page - 1) * limit;
     const filter = this.buildFilter(query, columns, 3);
     const countFilter = this.buildFilter(query, columns, 1);
     const [rows, [totals]] = await Promise.all([
       this.postgresService.query<any>(`
-        SELECT *
+        SELECT ${columnList}
         FROM ${table}
         ${this.whereClause(filter.conditions)}
         ORDER BY ${orderBy}
@@ -282,9 +286,7 @@ export class VisitorService {
     ]);
     return {
       rows,
-      total: Number(totals?.total ?? 0),
-      page,
-      limit
+      total: Number(totals?.total ?? 0)
     };
   }
 
@@ -300,6 +302,11 @@ export class VisitorService {
     };
     for (const [key, value] of Object.entries(query)) {
       if (value === undefined || skip.includes(key)) {
+        continue;
+      }
+      if (key === 'from_search' && columns.name && columns.email) {
+        const pattern = bind(`%${String(value).replace(/[\\%_]/g, '\\$&')}%`);
+        conditions.push(`(${columns.name}::text ILIKE ${pattern} OR ${columns.email}::text ILIKE ${pattern})`);
         continue;
       }
       const [, name, op] = key.match(/^(.+?)(?:_(min|max|from|to|search))?$/)!;

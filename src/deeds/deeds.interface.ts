@@ -18,7 +18,7 @@ export interface DeedItemResult {
   name: string;
   deed_id: number;
   created_at: Date;
-  hide_type: HideType;
+  hide_type?: HideType;
   deed_item_id: number;
   display_order: number;
   type?: DeedType | null;
@@ -48,8 +48,6 @@ export interface DeedTableRow {
 }
 
 export interface DeedTableResponse {
-  page: number;
-  limit: number;
   total: number;
   rows: DeedTableRow[];
 }
@@ -65,8 +63,6 @@ export interface ScaleTableRow {
 }
 
 export interface ScaleTableResponse {
-  page: number;
-  limit: number;
   total: number;
   rows: ScaleTableRow[];
 }
@@ -82,8 +78,6 @@ export interface RecordTableRow {
 }
 
 export interface RecordTableResponse {
-  page: number;
-  limit: number;
   total: number;
   rows: RecordTableRow[];
 }
@@ -94,16 +88,13 @@ export interface DeedRatioResponse {
 }
 
 export interface UsersAssociationResponse {
-  id: number;
   details: UserTableRow[];
 }
 
 export interface VisitorsAssociationResponse {
-  id: number;
   details: VisitorAssociationRow[];
 }
 
 export interface ParentDeedAssociationResponse {
-  id: number;
   details: DeedTableRow[];
 }

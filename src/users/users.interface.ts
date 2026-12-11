@@ -28,7 +28,7 @@ export interface UserTableRow {
   dob: Date;
   id: number;
   gender: string;
-  created_at: Date;
+  created_at?: Date;
   visitor_id: number;
   last_login_at: Date;
   email_verified: boolean;
@@ -36,8 +36,6 @@ export interface UserTableRow {
 };
 
 export interface UserTableResponse {
-  page: number;
-  limit: number;
   total: number;
   rows: UserTableRow[];
 };
@@ -48,7 +46,6 @@ export interface GenderRatioResponse {
 };
 
 export interface AgeDistributionResponse {
-  total: number;
   distribution: Array<{ age: number; count: number }>;
 };
 
@@ -64,7 +61,6 @@ export interface VisitorAssociationRow {
 };
 
 export interface VisitorsAssociationResponse {
-  id: string;
   details: VisitorAssociationRow[];
 };
 

@@ -11,9 +11,9 @@ export class AppService {
 
   private readonly reportKeys = [
     'report:new_users',
-    'report:returning_users',
+    'report:active_users',
     'report:new_visitors',
-    'report:returning_visitors',
+    'report:visitors',
     'report:clicks',
     'report:navigations',
     'report:emails',
@@ -62,11 +62,11 @@ export class AppService {
   async dailyReport(): Promise<void> {
     try {
       this.loggerService.log('dailyReport {controller}');
-      const [ new_users, returning_users, new_visitors, returning_visitors, clicks, navigations, visitor_emails, visitor_messages, new_deeds, gender, age, timezones, device_types, deed_categories ] = await Promise.all([
-        this.readCounter('report:new_users'),
-        this.readCounter('report:returning_users'),
-        this.readCounter('report:new_visitors'),
-        this.readCounter('report:returning_visitors'),
+      const [ new_users, total_users, new_visitors, total_visitors, clicks, navigations, visitor_emails, visitor_messages, new_deeds, gender, age, timezones, device_types, deed_categories ] = await Promise.all([
+        this.redisService.countSet('report:new_users'),
+        this.redisService.countSet('report:active_users'),
+        this.redisService.countSet('report:new_visitors'),
+        this.redisService.countSet('report:visitors'),
         this.readCounter('report:clicks'),
         this.readCounter('report:navigations'),
         this.readCounter('report:emails'),
@@ -78,8 +78,8 @@ export class AppService {
         this.redisService.getHash('report:device_types'),
         this.redisService.getHash('report:deed_categories')
       ]);
-      const total_users = new_users + returning_users;
-      const total_visitors = new_visitors + returning_visitors;
+      const returning_users = Math.max(total_users - new_users, 0);
+      const returning_visitors = Math.max(total_visitors - new_visitors, 0);
       const report: DailyReportResponseInterface = {
         visitors: {
           new_visitors,

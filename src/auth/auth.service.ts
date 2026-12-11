@@ -70,12 +70,6 @@ export class AuthService {
       const otp = this.generateOtp();
       await this.storeOtpHash({ email_hmac, otp, expires_in_minutes });
       await this.emailService.sendOtpVerificationEmail({ email, full_name, otp, expires_in_minutes });
-      this.redisService.incrementBy('report:new_users', 1)
-        .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
-      this.redisService.incrementInHash('report:gender', gender, 1)
-        .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
-      this.redisService.incrementInHash('report:ages', JSON.stringify(this.calculateAge(dob)), 1)
-        .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
       throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -89,14 +83,14 @@ export class AuthService {
       const pepper = this.configService.get<string>('PASSWORD_PEPPER');
       const email_hmac = this.encryptionService.hmacEmail(mail);
       const rows = await this.postgresService.query<loginQueryInterface>(`
-        SELECT id, password_hash, two_factor_enabled, email_verified, gender, dob
+        SELECT id, password_hash, two_factor_enabled, email_verified
         FROM users WHERE email = $1
       `, [email_hmac]);
       if (!rows?.length) {
         this.loggerService.error('Invalid email or password', HttpStatus.UNAUTHORIZED);
         throw new HttpException('Invalid email or password', HttpStatus.UNAUTHORIZED);
       }
-      const { id, password_hash, two_factor_enabled, email_verified, gender, dob } = rows[0];
+      const { id, password_hash, two_factor_enabled, email_verified } = rows[0];
       const hash_password = await compare(password + pepper, password_hash);
       if (!hash_password) {
         this.loggerService.error('Invalid email or password', HttpStatus.UNAUTHORIZED);
@@ -116,11 +110,7 @@ export class AuthService {
         return { two_factor_enabled };
       }
       const access_token = await this.jwtService.signAsync({ sub: id, email: mail, type: 'access', email_verified: true });
-      this.redisService.incrementBy('report:returning_users', 1)
-        .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
-      this.redisService.incrementInHash('report:gender', gender, 1)
-        .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
-        this.redisService.incrementInHash('report:ages', JSON.stringify(this.calculateAge(dob)), 1)
+      this.redisService.addToSet('report:active_users', id)
         .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
       return { two_factor_enabled, access_token };
     } catch (error) {
@@ -147,18 +137,19 @@ export class AuthService {
           SET email_verified = TRUE
           WHERE email = $1
             AND email_verified = FALSE
-          RETURNING id
+          RETURNING id, gender, dob
         )
-        SELECT id FROM updated
+        SELECT id, gender, dob, TRUE AS newly_verified FROM updated
         UNION ALL
-        SELECT id
+        SELECT id, gender, dob, FALSE AS newly_verified
         FROM users
         WHERE email = $1
           AND NOT EXISTS (SELECT 1 FROM updated);
       `, [email_hmac]);
       await this.redisService.del(redis_key);
-      const { id } = rows[0];
+      const { id, gender, dob, newly_verified } = rows[0];
       const access_token = await this.jwtService.signAsync({ sub: id, email, type: 'access', email_verified: true });
+      this.trackReportUser(id, newly_verified, gender, dob);
       return { access_token };
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -370,6 +361,23 @@ export class AuthService {
     this.loggerService.log('generateOtp {helper}');
     const num = randomBytes(4).readUInt32BE(0) % 10000;
     return String(num).padStart(4, '0');
+  }
+
+  private trackReportUser(id: number, newly_verified: boolean, gender: string, dob: string | Date): void {
+    const log = (error: any) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+    this.redisService.addToSet('report:active_users', id).catch(log);
+    if (!newly_verified) {
+      return;
+    }
+    this.redisService.addToSet('report:new_users', id)
+      .then(async (added) => {
+        if (!added) {
+          return;
+        }
+        await this.redisService.incrementInHash('report:gender', gender, 1);
+        await this.redisService.incrementInHash('report:ages', JSON.stringify(this.calculateAge(dob)), 1);
+      })
+      .catch(log);
   }
 
   calculateAge(dob: string | Date): number {

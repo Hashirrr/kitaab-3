@@ -19,6 +19,8 @@ describe('AuthController (e2e) - POST /auth/otp-verify', () => {
   let app: INestApplication<App>;
 
   const redisGetMock = jest.fn();
+  const redisAddToSetMock = jest.fn(async () => true);
+  const redisIncrementInHashMock = jest.fn(async () => 1);
   const redisDelMock = jest.fn();
   const hmacEmailMock = jest.fn();
   const jwtSignAsyncMock = jest.fn();
@@ -50,6 +52,8 @@ describe('AuthController (e2e) - POST /auth/otp-verify', () => {
         get: redisGetMock,
         del: redisDelMock,
         ping: jest.fn(),
+        addToSet: redisAddToSetMock,
+        incrementInHash: redisIncrementInHashMock,
       })
       .overrideProvider(JwtService)
       .useValue({
@@ -171,10 +175,10 @@ describe('AuthController (e2e) - POST /auth/otp-verify', () => {
     expect(redisDelMock).not.toHaveBeenCalled();
   });
 
-  it('-> 200 and returns access token when email is already verified', async () => {
+  it('-> 200 and returns access token when email is already verified (not counted as new user)', async () => {
     redisGetMock.mockResolvedValueOnce('stored-otp-hash');
     (compare as unknown as jest.Mock).mockResolvedValueOnce(true);
-    postgresQueryMock.mockResolvedValueOnce([{ id: 1 }]);
+    postgresQueryMock.mockResolvedValueOnce([{ id: 1, gender: 'male', dob: '1995-05-10', newly_verified: false }]);
     jwtSignAsyncMock.mockResolvedValueOnce('access-token');
     redisDelMock.mockResolvedValueOnce(undefined);
 
@@ -186,6 +190,9 @@ describe('AuthController (e2e) - POST /auth/otp-verify', () => {
         expect(res.body).toEqual({ access_token: 'access-token' });
       });
 
+    expect(redisAddToSetMock).toHaveBeenCalledWith('report:active_users', 1);
+    expect(redisAddToSetMock).not.toHaveBeenCalledWith('report:new_users', 1);
+    expect(redisIncrementInHashMock).not.toHaveBeenCalled();
     expect(redisDelMock).toHaveBeenCalledWith('otp:email-hmac');
     expect(jwtSignAsyncMock).toHaveBeenCalledWith({
       sub: 1,
@@ -193,6 +200,22 @@ describe('AuthController (e2e) - POST /auth/otp-verify', () => {
       type: 'access',
       email_verified: true,
     });
+  });
+
+  it('-> 200 counts a newly verified user once with gender and age', async () => {
+    redisGetMock.mockResolvedValueOnce('stored-otp-hash');
+    (compare as unknown as jest.Mock).mockResolvedValueOnce(true);
+    postgresQueryMock.mockResolvedValueOnce([{ id: 7, gender: 'female', dob: '1995-05-10', newly_verified: true }]);
+    jwtSignAsyncMock.mockResolvedValueOnce('access-token');
+    redisDelMock.mockResolvedValueOnce(undefined);
+
+    await request(app.getHttpServer()).post('/auth/otp-verify').send(validPayload).expect(200);
+
+    expect(redisAddToSetMock).toHaveBeenCalledWith('report:active_users', 7);
+    expect(redisAddToSetMock).toHaveBeenCalledWith('report:new_users', 7);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(redisIncrementInHashMock).toHaveBeenCalledWith('report:gender', 'female', 1);
+    expect(redisIncrementInHashMock).toHaveBeenCalledWith('report:ages', expect.any(String), 1);
   });
 
   it('-> 500 mapped when redis.get throws', async () => {

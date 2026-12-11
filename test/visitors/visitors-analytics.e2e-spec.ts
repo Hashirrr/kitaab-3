@@ -113,7 +113,6 @@ describe('VisitorsController (e2e) - GET /visitors/analytics', () => {
         .expect(200);
 
       expect(response.body).toEqual({
-        anonymous_id: 'anon_123',
         details: [
           {
             id: 1,
@@ -148,8 +147,6 @@ describe('VisitorsController (e2e) - GET /visitors/analytics', () => {
         .get('/visitors/analytics')
         .query({ type: 'messages_association', anonymous_id: 'anon_123' })
         .expect(200);
-
-      expect(response.body.anonymous_id).toBe('anon_123');
       expect(response.body.details).toHaveLength(1);
       expect(response.body.details[0]).toEqual(
         expect.objectContaining({
@@ -177,8 +174,6 @@ describe('VisitorsController (e2e) - GET /visitors/analytics', () => {
         .get('/visitors/analytics')
         .query({ type: 'emails_association', anonymous_id: 'anon_123' })
         .expect(200);
-
-      expect(response.body.anonymous_id).toBe('anon_123');
       expect(response.body.details[0]).toEqual(
         expect.objectContaining({ id: 5, email: 'visitor@example.com' }),
       );
@@ -193,7 +188,7 @@ describe('VisitorsController (e2e) - GET /visitors/analytics', () => {
         .query({ type: 'users_association', anonymous_id: 'anon_unknown' })
         .expect(200);
 
-      expect(response.body).toEqual({ anonymous_id: 'anon_unknown', details: [] });
+      expect(response.body).toEqual({ details: [] });
     });
 
     it('GET /visitors/analytics association -> 400 when anonymous_id missing', async () => {
@@ -229,8 +224,6 @@ describe('VisitorsController (e2e) - GET /visitors/analytics', () => {
       expect(response.body).toEqual({
         rows: [visitorRow],
         total: 1,
-        page: 1,
-        limit: 10,
       });
       expect(postgresQueryMock).toHaveBeenCalledTimes(2);
       expect(postgresQueryMock.mock.calls[0][0]).toMatch(/FROM visitors\b/);
@@ -250,8 +243,6 @@ describe('VisitorsController (e2e) - GET /visitors/analytics', () => {
       expect(response.body).toEqual({
         rows: [{ id: 1, name: 'Muhammad' }],
         total: 25,
-        page: 2,
-        limit: 5,
       });
       expect(postgresQueryMock.mock.calls[0][0]).toMatch(/FROM visitor_messages\b/);
       expect(postgresQueryMock.mock.calls[0][1]).toEqual([5, 5]);
@@ -270,8 +261,6 @@ describe('VisitorsController (e2e) - GET /visitors/analytics', () => {
       expect(response.body).toEqual({
         rows: [{ id: 1, email: 'visitor@example.com' }],
         total: 1,
-        page: 1,
-        limit: 20,
       });
       expect(postgresQueryMock.mock.calls[0][0]).toMatch(/FROM visitor_emails\b/);
       expect(postgresQueryMock.mock.calls[0][1]).toEqual([20, 0]);

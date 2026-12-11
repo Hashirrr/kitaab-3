@@ -29,6 +29,7 @@ export class DeedsService {
 
   private readonly recordColumns = {
     user_id: 'r.user_id',
+    record_id: 'r.record_id',
     created_at: 'r.created_at',
     deed_item_id: 'r.deed_item_id',
     scale_item_id: 'r.scale_item_id'
@@ -341,7 +342,7 @@ export class DeedsService {
         const countFilter = this.buildFilter(query, this.deedItemColumns, 1);
         const [rows, [totals]] = await Promise.all([
           this.postgresService.query<DeedTableRow>(`
-            SELECT di.deed_item_id, di.deed_id, d.category_type, di.parent_deed_item_id, di.display_order, di.hide_type, di.created_at
+            SELECT di.deed_item_id, di.deed_id, d.category_type, di.parent_deed_item_id, di.display_order, di.created_at
             FROM deed_items di
             JOIN deeds d ON d.deed_id = di.deed_id
             ${this.whereClause(filter.conditions)}
@@ -352,7 +353,7 @@ export class DeedsService {
             SELECT COUNT(*)::int AS total FROM deed_items di JOIN deeds d ON d.deed_id = di.deed_id ${this.whereClause(countFilter.conditions)};
           `, countFilter.params)
         ]);
-        return { rows, total: Number(totals?.total ?? 0), page, limit };
+        return { rows, total: Number(totals?.total ?? 0) };
       }
       if (type === 'scales_table') {
         const offset = (page - 1) * limit;
@@ -374,7 +375,7 @@ export class DeedsService {
             ${this.whereClause(countFilter.conditions)};
           `, countFilter.params)
         ]);
-        return { rows, total: Number(totals?.total ?? 0), page, limit };
+        return { rows, total: Number(totals?.total ?? 0) };
       }
       if (type === 'records_table') {
         const offset = (page - 1) * limit;
@@ -392,7 +393,7 @@ export class DeedsService {
             SELECT COUNT(*)::int AS total FROM records r ${this.whereClause(countFilter.conditions)};
           `, countFilter.params)
         ]);
-        return { rows, total: Number(totals?.total ?? 0), page, limit };
+        return { rows, total: Number(totals?.total ?? 0) };
       }
       if (type === 'category') {
         const filter = this.buildFilter(query, this.categoryColumns);
@@ -426,13 +427,13 @@ export class DeedsService {
         }
         const filter = this.buildFilter(query, this.userColumns, 2);
         const rows = await this.postgresService.query<UserTableRow>(`
-          SELECT u.id, u.visitor_id, u.gender, u.dob, u.email_verified, u.two_factor_enabled, u.last_login_at, u.created_at
+          SELECT u.id, u.visitor_id, u.gender, u.dob, u.email_verified, u.two_factor_enabled, u.last_login_at
           FROM users u
           JOIN deeds d ON d.user_id = u.id
           JOIN deed_items di ON di.deed_id = d.deed_id
           ${this.whereClause(filter.conditions, ['di.deed_item_id = $1'])};
         `, [id, ...filter.params]);
-        return { id: Number(id), details: rows };
+        return { details: rows };
       }
       if (type === 'visitors_association') {
         if (!id) {
@@ -448,7 +449,7 @@ export class DeedsService {
           JOIN deed_items di ON di.deed_id = d.deed_id
           ${this.whereClause(filter.conditions, ['di.deed_item_id = $1'])};
         `, [id, ...filter.params]);
-        return { id: Number(id), details: rows };
+        return { details: rows };
       }
       if (type === 'parent_deed_association') {
         if (!id) {
@@ -463,7 +464,7 @@ export class DeedsService {
           JOIN deeds pd ON pd.deed_id = parent.deed_id
           ${this.whereClause(filter.conditions, ['child.deed_item_id = $1'])};
         `, [id, ...filter.params]);
-        return { id: Number(id), details: rows };
+        return { details: rows };
       }
       this.loggerService.error('Invalid deed analytics type', HttpStatus.BAD_REQUEST);
       throw new HttpException('Invalid deed analytics type', HttpStatus.BAD_REQUEST);

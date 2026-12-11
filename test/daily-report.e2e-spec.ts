@@ -16,9 +16,9 @@ type LoggerMock = Pick<Logger, 'log' | 'error' | 'warn' | 'debug' | 'verbose'>;
 
 const reportKeys = [
   'report:new_users',
-  'report:returning_users',
+  'report:active_users',
   'report:new_visitors',
-  'report:returning_visitors',
+  'report:visitors',
   'report:clicks',
   'report:navigations',
   'report:emails',
@@ -34,6 +34,7 @@ const reportKeys = [
 async function createTestApp(options?: {
   loggerLogImpl?: (message: string) => void;
   redisGetImpl?: (key: string) => Promise<string | null>;
+  redisCountSetImpl?: (key: string) => Promise<number>;
   redisGetHashImpl?: (key: string) => Promise<Record<string, number>>;
   sendDailyReportEmailImpl?: (...args: unknown[]) => Promise<void>;
   configGetImpl?: (key: string) => unknown;
@@ -84,6 +85,7 @@ async function createTestApp(options?: {
         useValue: {
           ping: jest.fn(async () => undefined),
           get: jest.fn(options?.redisGetImpl ?? (async () => null)),
+          countSet: jest.fn(options?.redisCountSetImpl ?? (async () => 0)),
           getHash: jest.fn(options?.redisGetHashImpl ?? (async () => ({}))),
           del: redisDel,
         },
@@ -128,10 +130,6 @@ describe('/daily-report (e2e)', () => {
     ({ app, sendDailyReportEmail } = await createTestApp({
       redisGetImpl: async (key: string) => {
         const counters: Record<string, string> = {
-          'report:new_users': '4',
-          'report:returning_users': '6',
-          'report:new_visitors': '10',
-          'report:returning_visitors': '5',
           'report:clicks': '20',
           'report:navigations': '8',
           'report:emails': '2',
@@ -139,6 +137,15 @@ describe('/daily-report (e2e)', () => {
           'report:new_deeds': '3',
         };
         return counters[key] ?? null;
+      },
+      redisCountSetImpl: async (key: string) => {
+        const sets: Record<string, number> = {
+          'report:new_users': 4,
+          'report:active_users': 10,
+          'report:new_visitors': 10,
+          'report:visitors': 15,
+        };
+        return sets[key] ?? 0;
       },
       redisGetHashImpl: async (key: string) => {
         const hashes: Record<string, Record<string, number>> = {

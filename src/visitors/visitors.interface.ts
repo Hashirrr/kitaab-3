@@ -36,13 +36,10 @@ export interface AnalyticsSummaryResponse {
 };
 
 export interface AnalyticsAssociationResponse<T> {
-  anonymous_id: string;
   details: T[];
 };
 
 export interface AnalyticsTableResponse<T> {
   rows: T[];
   total: number;
-  page: number;
-  limit: number;
 };

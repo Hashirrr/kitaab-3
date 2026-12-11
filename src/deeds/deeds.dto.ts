@@ -105,6 +105,9 @@ export class DeedAnalyticsDto {
   scale_item_id?: number;
 
   @OptionalInt()
+  record_id?: number;
+
+  @OptionalInt()
   parent_deed_item_id?: number;
 
   @OptionalInt()

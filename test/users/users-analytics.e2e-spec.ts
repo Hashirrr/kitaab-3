@@ -62,8 +62,6 @@ describe('UsersController (e2e) - GET /users/analytics', () => {
       expect(response.body).toEqual({
         rows: [userRow],
         total: 1,
-        page: 1,
-        limit: 10,
       });
       expect(postgresQueryMock).toHaveBeenCalledTimes(2);
       expect(postgresQueryMock.mock.calls[0][0]).toMatch(/FROM users\b/);
@@ -81,7 +79,7 @@ describe('UsersController (e2e) - GET /users/analytics', () => {
         .query({ type: 'users_table' })
         .expect(200);
 
-      expect(response.body).toEqual({ rows: [], total: 0, page: 1, limit: 20 });
+      expect(response.body).toEqual({ rows: [], total: 0 });
       expect(postgresQueryMock.mock.calls[0][1]).toEqual([20, 0]);
     });
 
@@ -169,7 +167,6 @@ describe('UsersController (e2e) - GET /users/analytics', () => {
         .expect(200);
 
       expect(response.body).toEqual({
-        total: 10,
         distribution: [
           { age: 22, count: 1 },
           { age: 25, count: 3 },
@@ -191,7 +188,7 @@ describe('UsersController (e2e) - GET /users/analytics', () => {
         .query({ type: 'age_distribution' })
         .expect(200);
 
-      expect(response.body).toEqual({ total: 0, distribution: [] });
+      expect(response.body).toEqual({ distribution: [] });
     });
   });
 

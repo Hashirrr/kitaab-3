@@ -30,6 +30,16 @@ export class RedisService {
     return this.redis.hincrby(key, field, increment);
   }
 
+  async addToSet(key: string, member: string | number): Promise<boolean> {
+    this.loggerService.log('addToSet {query}');
+    return (await this.redis.sadd(key, String(member))) === 1;
+  }
+
+  async countSet(key: string): Promise<number> {
+    this.loggerService.log('countSet {query}');
+    return this.redis.scard(key);
+  }
+
   async get(key: string): Promise<any> {
     this.loggerService.log('get {query}');
     return this.redis.get(key);

@@ -71,7 +71,7 @@ export class UsersService {
         const countFilter = this.buildFilter(query, this.userColumns, 1, ['type', 'page', 'limit']);
         const [rows, [totals]] = await Promise.all([
           this.postgresService.query<UserTableRow>(`
-            SELECT id, visitor_id, gender, dob, email_verified, two_factor_enabled, last_login_at, created_at
+            SELECT id, visitor_id, gender, dob, email_verified, two_factor_enabled, last_login_at
             FROM users
             ${where}
             ORDER BY created_at DESC, id DESC
@@ -81,7 +81,7 @@ export class UsersService {
             SELECT COUNT(*)::int AS total FROM users ${this.whereClause(countFilter.conditions)};
           `, countFilter.params)
         ]);
-        return { rows, total: Number(totals?.total ?? 0), page, limit };
+        return { rows, total: Number(totals?.total ?? 0) };
       }
       if (type === 'gender_ratio') {
         const filter = this.buildFilter(query, this.userColumns, 1, ['type', 'page', 'limit']);
@@ -111,9 +111,7 @@ export class UsersService {
           GROUP BY age
           ORDER BY age ASC;
         `, filter.params);
-        const total = rows.reduce((sum, row) => sum + Number(row.count), 0);
         return {
-          total,
           distribution: rows.map((row) => ({ age: Number(row.age), count: Number(row.count) }))
         };
       }
@@ -128,7 +126,7 @@ export class UsersService {
           FROM visitors
           ${this.whereClause(filter.conditions, ['id = $1'])};
         `, [id, ...filter.params]);
-        return { id, details: rows };
+        return { details: rows };
       }
       this.loggerService.error('Invalid user analytics type', HttpStatus.BAD_REQUEST);
       throw new HttpException('Invalid user analytics type', HttpStatus.BAD_REQUEST);
