@@ -230,26 +230,32 @@ describe('AuthController (e2e) - POST /auth/signup', () => {
     expect(postgresQueryMock).not.toHaveBeenCalled();
   });
 
-  it('-> 404 when visitor not found (insert returns no rows)', async () => {
-    postgresQueryMock.mockResolvedValueOnce([]);
+  it('-> 404 "Visitor not found" when the visitor row is missing (insert returns no rows)', async () => {
+    postgresQueryMock.mockResolvedValueOnce([]).mockResolvedValueOnce([{ visitor_exists: false }]);
 
     await request(app.getHttpServer())
       .post('/auth/signup')
       .send({ ...validPayload, anonymous_id: 'missing_visitor' })
-      .expect(404);
+      .expect(404)
+      .expect((res) => {
+        expect(res.body.message).toBe('Visitor not found. Please reload the page and try again.');
+      });
 
     expect(jwtSignAsyncMock).not.toHaveBeenCalled();
     expect(redisSetMock).not.toHaveBeenCalled();
     expect(sendOtpVerificationEmailMock).not.toHaveBeenCalled();
   });
 
-  it('-> 404 when insert hits ON CONFLICT (no rows returned)', async () => {
-    postgresQueryMock.mockResolvedValueOnce(undefined);
+  it('-> 404 "User already exists" when insert hits ON CONFLICT (no rows returned)', async () => {
+    postgresQueryMock.mockResolvedValueOnce(undefined).mockResolvedValueOnce([{ visitor_exists: true }]);
 
     await request(app.getHttpServer())
       .post('/auth/signup')
       .send(validPayload)
-      .expect(404);
+      .expect(404)
+      .expect((res) => {
+        expect(res.body.message).toBe('User already exists');
+      });
 
     expect(jwtSignAsyncMock).not.toHaveBeenCalled();
     expect(redisSetMock).not.toHaveBeenCalled();

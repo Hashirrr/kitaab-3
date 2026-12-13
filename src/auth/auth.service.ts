@@ -64,8 +64,13 @@ export class AuthService {
         SELECT id FROM inserted_user;
       `, [ email_hmac, passwordHash, full_name_encrypted, gender, dob, key_salt, key_iv, encrypted_master_key, recovery_key_salt, recovery_key_iv, recovery_encrypted_master_key, anonymous_id ]);
       if (!rows?.length) {
-        this.loggerService.error('User already exists', HttpStatus.NOT_FOUND);
-        throw new HttpException('User already exists', HttpStatus.NOT_FOUND);
+        // The insert returns nothing both when the email is taken and when the visitor row is missing.
+        const visitor_rows = await this.postgresService.query<{ visitor_exists: boolean }>(`
+          SELECT EXISTS (SELECT 1 FROM visitors WHERE anonymous_id = $1) AS visitor_exists
+        `, [anonymous_id]);
+        const message = visitor_rows?.[0]?.visitor_exists ? 'User already exists' : 'Visitor not found. Please reload the page and try again.';
+        this.loggerService.error(message, HttpStatus.NOT_FOUND);
+        throw new HttpException(message, HttpStatus.NOT_FOUND);
       }
       const otp = this.generateOtp();
       await this.storeOtpHash({ email_hmac, otp, expires_in_minutes });
