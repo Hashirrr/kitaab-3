@@ -45,6 +45,18 @@ export class RecommendationScaleDto {
   items?: RecommendationChildDto[];
 }
 
+export class RecommendationLabelsDto {
+  @IsString()
+  @IsOptional()
+  @Trimmed()
+  children?: string;
+
+  @IsString()
+  @IsOptional()
+  @Trimmed()
+  scale?: string;
+}
+
 export class RecommendationDataDto {
   // Stable id for this recommendation. A user is never sent the same key twice.
   @IsString()
@@ -59,6 +71,11 @@ export class RecommendationDataDto {
   @Type(() => RecommendationDeedDto)
   deed: RecommendationDeedDto;
 
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => RecommendationLabelsDto)
+  labels?: RecommendationLabelsDto;
+
   @ValidateNested()
   @Type(() => RecommendationScaleDto)
   scale: RecommendationScaleDto;
@@ -71,6 +88,17 @@ export class CreateDeedRecommendationDto {
   @IsInt({ each: true })
   @Min(1, { each: true })
   user_ids: number[];
+
+  // Written copy for this recommendation. When left out, a title and description are built from data.
+  @IsString()
+  @IsOptional()
+  @Trimmed()
+  title?: string;
+
+  @IsString()
+  @IsOptional()
+  @Trimmed()
+  description?: string;
 
   @ValidateNested()
   @Type(() => RecommendationDataDto)

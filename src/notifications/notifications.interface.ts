@@ -20,6 +20,10 @@ export interface NotificationResult {
   created_at: Date;
 }
 
+export interface UnreadCountResult {
+  count: number;
+}
+
 export interface CreateRecommendationsResult {
   created: number;
 }

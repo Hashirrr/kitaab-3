@@ -1,7 +1,7 @@
 import { NotificationsService } from './notifications.service';
 import { CreateDeedRecommendationDto } from './notifications.dto';
 import type { AuthenticatedRequest } from '../auth/auth.interface';
-import { CreateRecommendationsResult, NotificationResult } from './notifications.interface';
+import { CreateRecommendationsResult, NotificationResult, UnreadCountResult } from './notifications.interface';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Req } from '@nestjs/common';
 
 @Controller('notifications')
@@ -12,6 +12,17 @@ export class NotificationsController {
   @Get()
   getMyNotifications(@Req() req: AuthenticatedRequest): Promise<NotificationResult[]> {
     return this.notificationsService.getMyNotifications(req);
+  }
+
+  @Get('unread-count')
+  getUnreadCount(@Req() req: AuthenticatedRequest): Promise<UnreadCountResult> {
+    return this.notificationsService.getUnreadCount(req);
+  }
+
+  @Patch('read-all')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async markAllRead(@Req() req: AuthenticatedRequest): Promise<void> {
+    await this.notificationsService.markAllRead(req);
   }
 
   @Post('recommendations')

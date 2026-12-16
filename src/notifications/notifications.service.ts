@@ -4,7 +4,7 @@ import { CreateDeedRecommendationDto, RecommendationDataDto } from './notificati
 import { PostgresService } from '../database/postgres/postgres.service';
 import type { AuthenticatedRequest } from '../auth/auth.interface';
 import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
-import { CreateRecommendationsResult, NotificationResult, NotificationRowInterface } from './notifications.interface';
+import { CreateRecommendationsResult, NotificationResult, NotificationRowInterface, UnreadCountResult } from './notifications.interface';
 
 const LIST_LIMIT = 100;
 const MAX_LISTED_NAMES = 4;
@@ -50,12 +50,53 @@ export class NotificationsService {
     }
   }
 
+  // Counts what the list would show as unread, so the number matches the cards.
+  async getUnreadCount(req: AuthenticatedRequest): Promise<UnreadCountResult> {
+    try {
+      this.loggerService.log('getUnreadCount {controller}');
+      const { sub: user_id, type } = req.user;
+      this.assertAccessToken(type);
+      const rows = await this.postgresService.query<{ count: string }>(`
+        SELECT COUNT(*) AS count
+        FROM notifications
+        WHERE user_id = $1
+          AND read_at IS NULL
+          AND is_dismissed = FALSE
+          AND type <> 'daily_reminder'
+      `, [user_id]);
+      return { count: Number(rows[0]?.count ?? 0) };
+    } catch (error) {
+      this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  // Called when the user opens the notifications page. Only what the list shows is marked.
+  async markAllRead(req: AuthenticatedRequest): Promise<void> {
+    try {
+      this.loggerService.log('markAllRead {controller}');
+      const { sub: user_id, type } = req.user;
+      this.assertAccessToken(type);
+      await this.postgresService.query(`
+        UPDATE notifications
+        SET read_at = NOW()
+        WHERE user_id = $1
+          AND read_at IS NULL
+          AND is_dismissed = FALSE
+          AND type <> 'daily_reminder'
+      `, [user_id]);
+    } catch (error) {
+      this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
   // Support only. The title and description are built here so every client shows the same text.
   async createDeedRecommendations(body: CreateDeedRecommendationDto, req: AuthenticatedRequest): Promise<CreateRecommendationsResult> {
     try {
       this.loggerService.log('createDeedRecommendations {controller}');
       this.assertSupportAgent(req);
-      const { user_ids, data } = body;
+      const { user_ids, data, title, description } = body;
       if (data.scale.type === 'scale' && !data.scale.items?.length) {
         this.loggerService.error('A scale needs at least one item', HttpStatus.BAD_REQUEST);
         throw new HttpException('A scale needs at least one item', HttpStatus.BAD_REQUEST);
@@ -73,7 +114,7 @@ export class NotificationsService {
               AND n.data ->> 'key' = $5
           )
         RETURNING id
-      `, [user_ids, this.recommendationTitle(data), this.recommendationDescription(data), JSON.stringify(data), data.key]);
+      `, [user_ids, title || this.recommendationTitle(data), description || this.recommendationDescription(data), JSON.stringify(data), data.key]);
       return { created: rows.length };
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
