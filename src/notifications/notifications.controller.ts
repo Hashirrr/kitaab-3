@@ -1,0 +1,34 @@
+import { NotificationsService } from './notifications.service';
+import { CreateDeedRecommendationDto } from './notifications.dto';
+import type { AuthenticatedRequest } from '../auth/auth.interface';
+import { CreateRecommendationsResult, NotificationResult } from './notifications.interface';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Req } from '@nestjs/common';
+
+@Controller('notifications')
+export class NotificationsController {
+
+  constructor(private readonly notificationsService: NotificationsService) {}
+
+  @Get()
+  getMyNotifications(@Req() req: AuthenticatedRequest): Promise<NotificationResult[]> {
+    return this.notificationsService.getMyNotifications(req);
+  }
+
+  @Post('recommendations')
+  @HttpCode(HttpStatus.CREATED)
+  createDeedRecommendations(@Body() body: CreateDeedRecommendationDto, @Req() req: AuthenticatedRequest): Promise<CreateRecommendationsResult> {
+    return this.notificationsService.createDeedRecommendations(body, req);
+  }
+
+  @Patch(':notification_id/read')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async markRead(@Param('notification_id', ParseIntPipe) notification_id: number, @Req() req: AuthenticatedRequest): Promise<void> {
+    await this.notificationsService.markRead(notification_id, req);
+  }
+
+  @Patch(':notification_id/dismiss')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async dismiss(@Param('notification_id', ParseIntPipe) notification_id: number, @Req() req: AuthenticatedRequest): Promise<void> {
+    await this.notificationsService.dismiss(notification_id, req);
+  }
+}

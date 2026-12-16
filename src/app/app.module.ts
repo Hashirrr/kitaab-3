@@ -6,6 +6,7 @@ import { EmailModule } from '../email/email.module';
 import { UsersModule } from '../users/users.module';
 import { DeedsModule } from '../deeds/deeds.module';
 import { SupportModule } from '../support/support.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { ScalesModule } from '../scales/scales.module';
 import { LoggerModule } from '../logger/logger.module';
 import { RecordsModule } from '../records/records.module';
@@ -26,6 +27,7 @@ import { PostgresModule } from '../database/postgres/postgres.module';
     DeedsModule,
     ScalesModule,
     SupportModule,
+    NotificationsModule,
     LoggerModule,
     RecordsModule,
     PostgresModule,
