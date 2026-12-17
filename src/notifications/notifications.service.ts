@@ -8,7 +8,6 @@ import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
 import { CreateRecommendationsResult, NotificationResult, NotificationRowInterface, UnreadCountResult } from './notifications.interface';
 
 const LIST_LIMIT = 100;
-const MAX_LISTED_NAMES = 4;
 
 @Injectable()
 export class NotificationsService {
@@ -180,24 +179,10 @@ export class NotificationsService {
     return category === 'hasanaat' ? `Add ${deed.name} to your deeds?` : `Track ${deed.name} in Sayyi'aat?`;
   }
 
-  // Only what the recommendation really has: skipped parts are left out, never invented.
-  private recommendationDescription({ deed, scale }: RecommendationDataDto): string {
+  // The deed's own description is used exactly as written; nothing is added to it.
+  private recommendationDescription({ deed }: RecommendationDataDto): string {
     this.loggerService.log('recommendationDescription {helper}');
-    const sentences: string[] = [];
-    if (deed.description) sentences.push(deed.description.replace(/\.+$/, ''));
-    if (deed.children?.length) sentences.push(`Includes ${this.joinNames(deed.children.map((child) => child.name), 'and')}`);
-    if (scale.type === 'count') sentences.push('Measured as a daily count');
-    else if (scale.items?.length) sentences.push(`Measured as ${this.joinNames(scale.items.map((item) => item.name), 'or')}`);
-    return sentences.map((sentence) => `${sentence}.`).join(' ');
-  }
-
-  private joinNames(names: string[], word: 'and' | 'or'): string {
-    this.loggerService.log('joinNames {helper}');
-    if (names.length === 1) return names[0];
-    if (names.length > MAX_LISTED_NAMES) {
-      return `${names.slice(0, MAX_LISTED_NAMES).join(', ')} ${word} ${names.length - MAX_LISTED_NAMES} more`;
-    }
-    return `${names.slice(0, -1).join(', ')} ${word} ${names[names.length - 1]}`;
+    return deed.description ?? '';
   }
 
   private assertAccessToken(type: string): void {
