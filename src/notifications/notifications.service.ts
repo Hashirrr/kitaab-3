@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { PushService } from '../push/push.service';
 import { Logger } from '../logger/logger.service';
 import { CreateDeedRecommendationDto, RecommendationDataDto } from './notifications.dto';
 import { PostgresService } from '../database/postgres/postgres.service';
@@ -14,6 +15,7 @@ export class NotificationsService {
 
   constructor(
     private readonly loggerService: Logger,
+    private readonly pushService: PushService,
     private readonly configService: ConfigService,
     private readonly postgresService: PostgresService
   ) {}
@@ -101,7 +103,9 @@ export class NotificationsService {
         this.loggerService.error('A scale needs at least one item', HttpStatus.BAD_REQUEST);
         throw new HttpException('A scale needs at least one item', HttpStatus.BAD_REQUEST);
       }
-      const rows = await this.postgresService.query<{ id: string }>(`
+      const notification_title = title || this.recommendationTitle(data);
+      const notification_description = description || this.recommendationDescription(data);
+      const rows = await this.postgresService.query<{ id: string; user_id: string }>(`
         INSERT INTO notifications (user_id, type, title, description, data)
         SELECT u.id, 'deed_recommendation', $2, $3, $4::jsonb
         FROM users u
@@ -113,8 +117,15 @@ export class NotificationsService {
               AND n.type = 'deed_recommendation'
               AND n.data ->> 'key' = $5
           )
-        RETURNING id
-      `, [user_ids, title || this.recommendationTitle(data), description || this.recommendationDescription(data), JSON.stringify(data), data.key]);
+        RETURNING id, user_id
+      `, [user_ids, notification_title, notification_description, JSON.stringify(data), data.key]);
+      await this.pushService.sendToUsers(rows.map((row) => Number(row.user_id)), {
+        title: notification_title,
+        body: notification_description,
+        url: '/notifications',
+        tag: `deed-recommendation-${data.key}`,
+        actions: [{ action: 'view', title: 'View Notifications' }]
+      });
       return { created: rows.length };
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
