@@ -9,6 +9,8 @@ import { PushPayload, PushSubscriptionRowInterface } from './push.interface';
 
 const TTL_SECONDS = 24 * 60 * 60;
 const SEND_BATCH_SIZE = 25;
+// The request that creates a notification waits for its pushes, so a push service that does not answer must not hold it up.
+const SEND_TIMEOUT_MS = 5000;
 const GONE_STATUS_CODES = [404, 410];
 
 @Injectable()
@@ -76,7 +78,7 @@ export class PushService {
       for (let start = 0; start < rows.length; start += SEND_BATCH_SIZE) {
         await Promise.all(rows.slice(start, start + SEND_BATCH_SIZE).map(async (row) => {
           try {
-            await webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, message, { TTL: TTL_SECONDS });
+            await this.withDeadline(webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, message, { TTL: TTL_SECONDS, timeout: SEND_TIMEOUT_MS }));
           } catch (error) {
             if (GONE_STATUS_CODES.includes(error.statusCode)) gone.push(row.id);
             else this.loggerService.error(`Push failed: ${error.message}`, error.statusCode ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -104,6 +106,15 @@ export class PushService {
     if (this.configured) webpush.setVapidDetails(subject as string, publicKey as string, privateKey as string);
     else this.loggerService.error('Push is off: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT are not all set', HttpStatus.SERVICE_UNAVAILABLE);
     return this.configured;
+  }
+
+  // The library's own timeout can run past SEND_TIMEOUT_MS, so the wait is also cut off here.
+  private withDeadline<T>(promise: Promise<T>): Promise<T> {
+    let timer: NodeJS.Timeout;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Push service did not answer in time')), SEND_TIMEOUT_MS);
+    });
+    return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
   }
 
   private assertAccessToken(type: string): void {
