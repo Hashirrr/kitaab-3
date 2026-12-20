@@ -299,10 +299,10 @@ export class NotificationsService {
         body: notification_description,
         url: data.url,
         tag: 'daily-reminder',
-        // Maybe Later comes first: it only closes the notification.
+        // The main action comes first; Maybe Later only closes the notification.
         actions: [
-          { action: 'dismiss', title: 'Maybe Later' },
-          { action: 'same_as_yesterday', title: 'Same as Yesterday', url: '/records?same_as_yesterday=1' }
+          { action: 'same_as_yesterday', title: 'Same as Yesterday', url: '/records?same_as_yesterday=1' },
+          { action: 'dismiss', title: 'Maybe Later' }
         ],
         ...(api && { quick_action: { action: 'same_as_yesterday', endpoint: `${api}/notifications/actions/same-as-yesterday`, token: tokens.get(Number(row.user_id)) as string } })
       }
