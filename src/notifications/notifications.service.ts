@@ -10,8 +10,6 @@ import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
 import { CreateNotificationResult, CreateRecommendationsResult, NotificationResult, NotificationRowInterface, UnreadCountResult } from './notifications.interface';
 
 const LIST_LIMIT = 100;
-// A reminder that arrives hours late is worse than none.
-const DAILY_REMINDER_TTL_SECONDS = 3 * 60 * 60;
 
 @Injectable()
 export class NotificationsService {
@@ -239,7 +237,7 @@ export class NotificationsService {
       body: notification_description,
       url: data.url,
       tag: 'daily-reminder'
-    }, DAILY_REMINDER_TTL_SECONDS);
+    });
     return { created: rows.length };
   }
 
