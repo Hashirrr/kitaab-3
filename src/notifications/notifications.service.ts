@@ -1,13 +1,17 @@
 import { ConfigService } from '@nestjs/config';
 import { PushService } from '../push/push.service';
 import { Logger } from '../logger/logger.service';
-import { CreateDeedRecommendationDto, RecommendationDataDto } from './notifications.dto';
+import { plainToInstance } from 'class-transformer';
+import { validate, ValidationError } from 'class-validator';
+import { CreateDeedRecommendationDto, CreateNotificationDto, DailyReminderDataDto, RecommendationDataDto } from './notifications.dto';
 import { PostgresService } from '../database/postgres/postgres.service';
 import type { AuthenticatedRequest } from '../auth/auth.interface';
 import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
-import { CreateRecommendationsResult, NotificationResult, NotificationRowInterface, UnreadCountResult } from './notifications.interface';
+import { CreateNotificationResult, CreateRecommendationsResult, NotificationResult, NotificationRowInterface, UnreadCountResult } from './notifications.interface';
 
 const LIST_LIMIT = 100;
+// A reminder that arrives hours late is worse than none.
+const DAILY_REMINDER_TTL_SECONDS = 3 * 60 * 60;
 
 @Injectable()
 export class NotificationsService {
@@ -132,6 +136,24 @@ export class NotificationsService {
     }
   }
 
+  // Support only. The one entry point for creating notifications; data is checked against the type.
+  async createNotification(body: CreateNotificationDto, req: AuthenticatedRequest): Promise<CreateNotificationResult> {
+    try {
+      this.loggerService.log('createNotification {controller}');
+      this.assertSupportAgent(req);
+      const { type, user_ids, title, description, data } = body;
+      if (type === 'deed_recommendation') {
+        const recommendation = await this.validatedData(RecommendationDataDto, data);
+        return await this.createDeedRecommendations({ user_ids, title, description, data: recommendation }, req);
+      }
+      const reminder = await this.validatedData(DailyReminderDataDto, data);
+      return await this.createDailyReminders(user_ids, title, description, reminder);
+    } catch (error) {
+      this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
   async markRead(notification_id: number, req: AuthenticatedRequest): Promise<void> {
     try {
       this.loggerService.log('markRead {controller}');
@@ -172,6 +194,53 @@ export class NotificationsService {
       this.loggerService.error('Notification not found', HttpStatus.NOT_FOUND);
       throw new HttpException('Notification not found', HttpStatus.NOT_FOUND);
     }
+  }
+
+  // Same rules the global pipe applies to a normal body, applied to the data of the chosen type.
+  private async validatedData<T extends object>(dto: new () => T, data: Record<string, unknown>): Promise<T> {
+    this.loggerService.log('validatedData {helper}');
+    const instance = plainToInstance(dto, data);
+    const errors = await validate(instance, { whitelist: true, forbidNonWhitelisted: true });
+    if (errors.length) {
+      const message = errors.flatMap((error) => this.errorMessages(error, 'data')).join(', ');
+      this.loggerService.error(message, HttpStatus.BAD_REQUEST);
+      throw new HttpException(message, HttpStatus.BAD_REQUEST);
+    }
+    return instance;
+  }
+
+  private errorMessages(error: ValidationError, path: string): string[] {
+    const here = `${path}.${error.property}`;
+    const own = Object.values(error.constraints ?? {}).map((message) => `${here}: ${message}`);
+    return [...own, ...(error.children ?? []).flatMap((child) => this.errorMessages(child, here))];
+  }
+
+  // Saved so a user gets one reminder per key, but the list hides it: a reminder is push only.
+  private async createDailyReminders(user_ids: number[], title: string | undefined, description: string | undefined, data: DailyReminderDataDto): Promise<CreateNotificationResult> {
+    this.loggerService.log('createDailyReminders {helper}');
+    const notification_title = title || "Time to record today's deeds";
+    const notification_description = description || 'Take a minute to reflect on your day and record your deeds.';
+    const rows = await this.postgresService.query<{ id: string; user_id: string }>(`
+      INSERT INTO notifications (user_id, type, title, description, data)
+      SELECT u.id, 'daily_reminder', $2, $3, $4::jsonb
+      FROM users u
+      WHERE u.id = ANY($1::int[])
+        AND NOT EXISTS (
+          SELECT 1
+          FROM notifications n
+          WHERE n.user_id = u.id
+            AND n.type = 'daily_reminder'
+            AND n.data ->> 'key' = $5
+        )
+      RETURNING id, user_id
+    `, [user_ids, notification_title, notification_description, JSON.stringify(data), data.key]);
+    await this.pushService.sendToUsers(rows.map((row) => Number(row.user_id)), {
+      title: notification_title,
+      body: notification_description,
+      url: data.url,
+      tag: 'daily-reminder'
+    }, DAILY_REMINDER_TTL_SECONDS);
+    return { created: rows.length };
   }
 
   private recommendationTitle({ category, deed }: RecommendationDataDto): string {

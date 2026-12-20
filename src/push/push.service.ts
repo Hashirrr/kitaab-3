@@ -64,7 +64,7 @@ export class PushService {
   // service functions
 
   // Push is a bonus on top of the saved notification, so this never throws: a failed push must not fail the request.
-  async sendToUsers(user_ids: number[], payload: PushPayload): Promise<void> {
+  async sendToUsers(user_ids: number[], payload: PushPayload, ttl: number = TTL_SECONDS): Promise<void> {
     try {
       this.loggerService.log('sendToUsers {service}');
       if (!user_ids.length || !this.isConfigured()) return;
@@ -78,7 +78,7 @@ export class PushService {
       for (let start = 0; start < rows.length; start += SEND_BATCH_SIZE) {
         await Promise.all(rows.slice(start, start + SEND_BATCH_SIZE).map(async (row) => {
           try {
-            await this.withDeadline(webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, message, { TTL: TTL_SECONDS, timeout: SEND_TIMEOUT_MS }));
+            await this.withDeadline(webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, message, { TTL: ttl, timeout: SEND_TIMEOUT_MS }));
           } catch (error) {
             if (GONE_STATUS_CODES.includes(error.statusCode)) gone.push(row.id);
             else this.loggerService.error(`Push failed: ${error.message}`, error.statusCode ?? HttpStatus.INTERNAL_SERVER_ERROR);

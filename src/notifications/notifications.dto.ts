@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Min, ValidateNested } from 'class-validator';
 
 const Trimmed = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
 
@@ -103,4 +103,47 @@ export class CreateDeedRecommendationDto {
   @ValidateNested()
   @Type(() => RecommendationDataDto)
   data: RecommendationDataDto;
+}
+
+export const NOTIFICATION_TYPES = ['deed_recommendation', 'daily_reminder'] as const;
+export type CreatableNotificationType = typeof NOTIFICATION_TYPES[number];
+
+export class DailyReminderDataDto {
+  // One reminder per user per key, so include the date: daily-reminder-2026-12-20.
+  @IsString()
+  @IsNotEmpty()
+  @Trimmed()
+  key: string;
+
+  // A path inside the app. Never an outside address.
+  @IsString()
+  @Matches(/^\/(?!\/)/, { message: 'url must be a path starting with a single /' })
+  @Trimmed()
+  url: string;
+}
+
+// One endpoint for every kind of notification. What data must contain depends on type.
+export class CreateNotificationDto {
+  @IsIn(NOTIFICATION_TYPES)
+  type: CreatableNotificationType;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(1000)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  user_ids: number[];
+
+  @IsString()
+  @IsOptional()
+  @Trimmed()
+  title?: string;
+
+  @IsString()
+  @IsOptional()
+  @Trimmed()
+  description?: string;
+
+  @IsObject()
+  data: Record<string, unknown>;
 }

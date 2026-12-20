@@ -27,3 +27,7 @@ export interface UnreadCountResult {
 export interface CreateRecommendationsResult {
   created: number;
 }
+
+export interface CreateNotificationResult {
+  created: number;
+}
