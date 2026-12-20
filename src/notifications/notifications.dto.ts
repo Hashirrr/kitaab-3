@@ -109,14 +109,16 @@ export const NOTIFICATION_TYPES = ['deed_recommendation', 'daily_reminder'] as c
 export type CreatableNotificationType = typeof NOTIFICATION_TYPES[number];
 
 export class DailyReminderDataDto {
-  // One reminder per user per key, so include the date: daily-reminder-2026-12-20.
+  // One reminder per user per key. Left out, it is daily-reminder-<today>, so one per day.
   @IsString()
+  @IsOptional()
   @IsNotEmpty()
   @Trimmed()
   key: string;
 
-  // A path inside the app. Never an outside address.
+  // A path inside the app. Never an outside address. Left out, it is /records.
   @IsString()
+  @IsOptional()
   @Matches(/^\/(?!\/)/, { message: 'url must be a path starting with a single /' })
   @Trimmed()
   url: string;
@@ -144,6 +146,8 @@ export class CreateNotificationDto {
   @Trimmed()
   description?: string;
 
+  // Required for a recommendation. A daily reminder can leave it out.
   @IsObject()
-  data: Record<string, unknown>;
+  @IsOptional()
+  data?: Record<string, unknown>;
 }

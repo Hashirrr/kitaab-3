@@ -10,6 +10,7 @@ import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
 import { CreateNotificationResult, CreateRecommendationsResult, NotificationResult, NotificationRowInterface, UnreadCountResult } from './notifications.interface';
 
 const LIST_LIMIT = 100;
+const DEFAULT_REMINDER_URL = '/records';
 
 @Injectable()
 export class NotificationsService {
@@ -141,10 +142,14 @@ export class NotificationsService {
       this.assertSupportAgent(req);
       const { type, user_ids, title, description, data } = body;
       if (type === 'deed_recommendation') {
+        if (!data) {
+          this.loggerService.error('data is required for a deed recommendation', HttpStatus.BAD_REQUEST);
+          throw new HttpException('data is required for a deed recommendation', HttpStatus.BAD_REQUEST);
+        }
         const recommendation = await this.validatedData(RecommendationDataDto, data);
         return await this.createDeedRecommendations({ user_ids, title, description, data: recommendation }, req);
       }
-      const reminder = await this.validatedData(DailyReminderDataDto, data);
+      const reminder = await this.validatedData(DailyReminderDataDto, data ?? {});
       return await this.createDailyReminders(user_ids, title, description, reminder);
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -214,8 +219,12 @@ export class NotificationsService {
   }
 
   // Saved so a user gets one reminder per key, but the list hides it: a reminder is push only.
-  private async createDailyReminders(user_ids: number[], title: string | undefined, description: string | undefined, data: DailyReminderDataDto): Promise<CreateNotificationResult> {
+  private async createDailyReminders(user_ids: number[], title: string | undefined, description: string | undefined, given: DailyReminderDataDto): Promise<CreateNotificationResult> {
     this.loggerService.log('createDailyReminders {helper}');
+    const data: DailyReminderDataDto = {
+      key: given.key ?? `daily-reminder-${new Date().toISOString().slice(0, 10)}`,
+      url: given.url ?? DEFAULT_REMINDER_URL
+    };
     const notification_title = title || "Time to record today's deeds";
     const notification_description = description || 'Take a minute to reflect on your day and record your deeds.';
     const rows = await this.postgresService.query<{ id: string; user_id: string }>(`
