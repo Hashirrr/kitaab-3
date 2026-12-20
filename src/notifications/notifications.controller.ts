@@ -1,7 +1,7 @@
 import { NotificationsService } from './notifications.service';
-import { CreateDeedRecommendationDto, CreateNotificationDto } from './notifications.dto';
+import { CreateDeedRecommendationDto, CreateNotificationDto, SameAsYesterdayDto } from './notifications.dto';
 import type { AuthenticatedRequest } from '../auth/auth.interface';
-import { CreateNotificationResult, CreateRecommendationsResult, NotificationResult, UnreadCountResult } from './notifications.interface';
+import { SameAsYesterdayResult, CreateNotificationResult, CreateRecommendationsResult, NotificationResult, UnreadCountResult } from './notifications.interface';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Req } from '@nestjs/common';
 
 @Controller('notifications')
@@ -29,6 +29,13 @@ export class NotificationsController {
   @HttpCode(HttpStatus.CREATED)
   createNotification(@Body() body: CreateNotificationDto, @Req() req: AuthenticatedRequest): Promise<CreateNotificationResult> {
     return this.notificationsService.createNotification(body, req);
+  }
+
+  // Public: there is no login, the token inside the reminder push is the proof. See the guard's excluded urls.
+  @Post('actions/same-as-yesterday')
+  @HttpCode(HttpStatus.OK)
+  sameAsYesterday(@Body() body: SameAsYesterdayDto): Promise<SameAsYesterdayResult> {
+    return this.notificationsService.sameAsYesterday(body);
   }
 
   @Post('recommendations')

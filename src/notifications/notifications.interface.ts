@@ -28,6 +28,10 @@ export interface CreateRecommendationsResult {
   created: number;
 }
 
+export interface SameAsYesterdayResult {
+  copied: number;
+}
+
 export interface CreateNotificationResult {
   created: number;
 }

@@ -1,13 +1,14 @@
+import { createHash, randomBytes } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { PushService } from '../push/push.service';
 import { Logger } from '../logger/logger.service';
 import { plainToInstance } from 'class-transformer';
 import { validate, ValidationError } from 'class-validator';
-import { CreateDeedRecommendationDto, CreateNotificationDto, DailyReminderDataDto, RecommendationDataDto } from './notifications.dto';
+import { CreateDeedRecommendationDto, CreateNotificationDto, DailyReminderDataDto, RecommendationDataDto, SameAsYesterdayDto } from './notifications.dto';
 import { PostgresService } from '../database/postgres/postgres.service';
 import type { AuthenticatedRequest } from '../auth/auth.interface';
 import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
-import { CreateNotificationResult, CreateRecommendationsResult, NotificationResult, NotificationRowInterface, UnreadCountResult } from './notifications.interface';
+import { SameAsYesterdayResult, CreateNotificationResult, CreateRecommendationsResult, NotificationResult, NotificationRowInterface, UnreadCountResult } from './notifications.interface';
 
 const LIST_LIMIT = 100;
 const DEFAULT_REMINDER_URL = '/records';
@@ -31,7 +32,7 @@ export class NotificationsService {
       const { sub: user_id, type } = req.user;
       this.assertAccessToken(type);
       const rows = await this.postgresService.query<NotificationRowInterface>(`
-        SELECT id, type, title, description, data, read_at, created_at
+        SELECT id, type, title, description, data - 'action_token_hash' - 'action_used_at' AS data, read_at, created_at
         FROM notifications
         WHERE user_id = $1
           AND is_dismissed = FALSE
@@ -149,7 +150,53 @@ export class NotificationsService {
         return await this.createDeedRecommendations({ user_ids, title, description, data: recommendation }, req);
       }
       const reminder = await this.validatedData(DailyReminderDataDto, data ?? {});
-      return await this.createDailyReminders(user_ids, title, description, reminder);
+      return await this.createDailyReminders(user_ids, title, description, reminder, req);
+    } catch (error) {
+      this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  // Public: the token from the reminder push is the only proof. It works once, within 24 hours, and the claim and the
+  // copy happen together so a failed copy does not use it up.
+  async sameAsYesterday({ token, date }: SameAsYesterdayDto): Promise<SameAsYesterdayResult> {
+    try {
+      this.loggerService.log('sameAsYesterday {controller}');
+      const today = Date.parse(`${date}T00:00:00Z`);
+      // Any timezone's today is within a day of the server's.
+      if (isNaN(today) || Math.abs(today - Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`)) > 24 * 60 * 60 * 1000) {
+        this.loggerService.error('Invalid date', HttpStatus.BAD_REQUEST);
+        throw new HttpException('Invalid date', HttpStatus.BAD_REQUEST);
+      }
+      const copied = await this.postgresService.transaction(async (client) => {
+        const claimed = await client.query<{ user_id: string }>(`
+          UPDATE notifications
+          SET data = data || jsonb_build_object('action_used_at', NOW()),
+              is_dismissed = TRUE,
+              read_at = COALESCE(read_at, NOW())
+          WHERE type = 'daily_reminder'
+            AND data ->> 'action_token_hash' = $1
+            AND data ->> 'action_used_at' IS NULL
+            AND created_at > NOW() - INTERVAL '24 hours'
+          RETURNING user_id
+        `, [this.hashToken(token)]);
+        if (!claimed.length) {
+          this.loggerService.error('This reminder has expired or was already used', HttpStatus.GONE);
+          throw new HttpException('This reminder has expired or was already used', HttpStatus.GONE);
+        }
+        // A deed already recorded today is left as it is.
+        const inserted = await client.query<{ record_id: string }>(`
+          INSERT INTO records (user_id, deed_item_id, date, scale_item_id, count_value)
+          SELECT user_id, deed_item_id, $2::date, scale_item_id, count_value
+          FROM records
+          WHERE user_id = $1
+            AND date = $2::date - 1
+          ON CONFLICT (user_id, deed_item_id, date) DO NOTHING
+          RETURNING record_id
+        `, [claimed[0].user_id, date]);
+        return inserted.length;
+      });
+      return { copied };
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
       throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -217,8 +264,9 @@ export class NotificationsService {
     return [...own, ...(error.children ?? []).flatMap((child) => this.errorMessages(child, here))];
   }
 
-  // Saved so a user gets one reminder per key, but the list hides it: a reminder is push only.
-  private async createDailyReminders(user_ids: number[], title: string | undefined, description: string | undefined, given: DailyReminderDataDto): Promise<CreateNotificationResult> {
+  // Each user's reminder gets its own secret token. Only its hash is saved; the token itself travels inside the push,
+  // so the "Same as Yesterday" button can work without the app being open or anyone being logged in.
+  private async createDailyReminders(user_ids: number[], title: string | undefined, description: string | undefined, given: DailyReminderDataDto, req: AuthenticatedRequest): Promise<CreateNotificationResult> {
     this.loggerService.log('createDailyReminders {helper}');
     const data: DailyReminderDataDto = {
       key: given.key ?? `daily-reminder-${new Date().toISOString().slice(0, 10)}`,
@@ -226,32 +274,56 @@ export class NotificationsService {
     };
     const notification_title = title || "Time to record today's deeds";
     const notification_description = description || 'Take a minute to reflect on your day and record your deeds.';
+    const ids = [...new Set(user_ids)];
+    const tokens = new Map(ids.map((id) => [id, randomBytes(24).toString('base64url')]));
     const rows = await this.postgresService.query<{ id: string; user_id: string }>(`
       INSERT INTO notifications (user_id, type, title, description, data)
-      SELECT u.id, 'daily_reminder', $2, $3, $4::jsonb
-      FROM users u
-      WHERE u.id = ANY($1::int[])
-        AND NOT EXISTS (
-          SELECT 1
-          FROM notifications n
-          WHERE n.user_id = u.id
-            AND n.type = 'daily_reminder'
-            AND n.data ->> 'key' = $5
-        )
+      SELECT u.id, 'daily_reminder', $2, $3, $4::jsonb || jsonb_build_object('action_token_hash', t.hash)
+      FROM unnest($1::int[], $6::text[]) AS t(user_id, hash)
+      INNER JOIN users u ON u.id = t.user_id
+      WHERE NOT EXISTS (
+        SELECT 1
+        FROM notifications n
+        WHERE n.user_id = u.id
+          AND n.type = 'daily_reminder'
+          AND n.data ->> 'key' = $5
+      )
       RETURNING id, user_id
-    `, [user_ids, notification_title, notification_description, JSON.stringify(data), data.key]);
-    await this.pushService.sendToUsers(rows.map((row) => Number(row.user_id)), {
-      title: notification_title,
-      body: notification_description,
-      url: data.url,
-      tag: 'daily-reminder',
-      // Maybe Later comes first: it only closes the notification.
-      actions: [
-        { action: 'dismiss', title: 'Maybe Later' },
-        { action: 'same_as_yesterday', title: 'Same as Yesterday', url: '/records?same_as_yesterday=1' }
-      ]
-    });
+    `, [ids, notification_title, notification_description, JSON.stringify(data), data.key, ids.map((id) => this.hashToken(tokens.get(id) as string))]);
+    // Without a known address for this backend the button falls back to opening the Records page.
+    const api = this.apiBaseUrl(req);
+    await this.pushService.sendToEachUser(rows.map((row) => ({
+      user_id: Number(row.user_id),
+      payload: {
+        title: notification_title,
+        body: notification_description,
+        url: data.url,
+        tag: 'daily-reminder',
+        // Maybe Later comes first: it only closes the notification.
+        actions: [
+          { action: 'dismiss', title: 'Maybe Later' },
+          { action: 'same_as_yesterday', title: 'Same as Yesterday', url: '/records?same_as_yesterday=1' }
+        ],
+        ...(api && { quick_action: { action: 'same_as_yesterday', endpoint: `${api}/notifications/actions/same-as-yesterday`, token: tokens.get(Number(row.user_id)) as string } })
+      }
+    })));
     return { created: rows.length };
+  }
+
+  private hashToken(token: string): string {
+    this.loggerService.log('hashToken {helper}');
+    return createHash('sha256').update(token).digest('hex');
+  }
+
+  // Where the service worker should post. A set API_PUBLIC_URL wins; otherwise it is the address this request came in on.
+  private apiBaseUrl(req: AuthenticatedRequest): string | null {
+    this.loggerService.log('apiBaseUrl {helper}');
+    const configured = this.configService.get<string>('API_PUBLIC_URL')?.trim().replace(/\/$/, '');
+    if (configured) return configured;
+    const first = (value: string | string[] | undefined): string | undefined => String(Array.isArray(value) ? value[0] : value ?? '').split(',')[0].trim() || undefined;
+    const host = first(req.headers['x-forwarded-host']) ?? first(req.headers.host);
+    if (!host) return null;
+    return `${first(req.headers['x-forwarded-proto']) ?? 'https'}://${host}`;
   }
 
   private recommendationTitle({ category, deed }: RecommendationDataDto): string {

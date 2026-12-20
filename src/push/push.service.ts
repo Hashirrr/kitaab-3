@@ -5,7 +5,7 @@ import { SubscribePushDto, UnsubscribePushDto } from './push.dto';
 import { PostgresService } from '../database/postgres/postgres.service';
 import type { AuthenticatedRequest } from '../auth/auth.interface';
 import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
-import { PushPayload, PushSubscriptionRowInterface } from './push.interface';
+import { PushPayload, PushSubscriptionRowInterface, PushToUser } from './push.interface';
 
 const TTL_SECONDS = 24 * 60 * 60;
 const SEND_BATCH_SIZE = 25;
@@ -65,20 +65,26 @@ export class PushService {
 
   // Push is a bonus on top of the saved notification, so this never throws: a failed push must not fail the request.
   async sendToUsers(user_ids: number[], payload: PushPayload, ttl: number = TTL_SECONDS): Promise<void> {
+    this.loggerService.log('sendToUsers {service}');
+    await this.sendToEachUser(user_ids.map((user_id) => ({ user_id, payload })), ttl);
+  }
+
+  // Same, when each user gets their own payload.
+  async sendToEachUser(items: PushToUser[], ttl: number = TTL_SECONDS): Promise<void> {
     try {
-      this.loggerService.log('sendToUsers {service}');
-      if (!user_ids.length || !this.isConfigured()) return;
+      this.loggerService.log('sendToEachUser {service}');
+      if (!items.length || !this.isConfigured()) return;
+      const messages = new Map(items.map(({ user_id, payload }) => [String(user_id), JSON.stringify(payload)]));
       const rows = await this.postgresService.query<PushSubscriptionRowInterface>(`
-        SELECT id, endpoint, p256dh, auth
+        SELECT id, user_id, endpoint, p256dh, auth
         FROM push_subscriptions
         WHERE user_id = ANY($1::bigint[])
-      `, [user_ids]);
-      const message = JSON.stringify(payload);
+      `, [items.map((item) => item.user_id)]);
       const gone: string[] = [];
       for (let start = 0; start < rows.length; start += SEND_BATCH_SIZE) {
         await Promise.all(rows.slice(start, start + SEND_BATCH_SIZE).map(async (row) => {
           try {
-            await this.withDeadline(webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, message, { TTL: ttl, timeout: SEND_TIMEOUT_MS }));
+            await this.withDeadline(webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, messages.get(String(row.user_id)) as string, { TTL: ttl, timeout: SEND_TIMEOUT_MS }));
           } catch (error) {
             if (GONE_STATUS_CODES.includes(error.statusCode)) gone.push(row.id);
             else this.loggerService.error(`Push failed: ${error.message}`, error.statusCode ?? HttpStatus.INTERNAL_SERVER_ERROR);

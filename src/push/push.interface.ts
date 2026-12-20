@@ -12,10 +12,24 @@ export interface PushPayload {
   url: string;
   tag?: string;
   actions?: PushAction[];
+  // Lets one button do its job without opening the app: the service worker posts the token to the endpoint.
+  quick_action?: PushQuickAction;
+}
+
+export interface PushQuickAction {
+  action: string;
+  endpoint: string;
+  token: string;
+}
+
+export interface PushToUser {
+  user_id: number;
+  payload: PushPayload;
 }
 
 export interface PushSubscriptionRowInterface {
   id: string;
+  user_id: string;
   endpoint: string;
   p256dh: string;
   auth: string;

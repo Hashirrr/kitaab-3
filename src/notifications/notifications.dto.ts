@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Min, ValidateNested } from 'class-validator';
+import { MaxLength, ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Min, ValidateNested } from 'class-validator';
 
 const Trimmed = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
 
@@ -150,4 +150,17 @@ export class CreateNotificationDto {
   @IsObject()
   @IsOptional()
   data?: Record<string, unknown>;
+}
+
+// Sent by the service worker when the user taps "Same as Yesterday" on a reminder push. There is no login here:
+// the token that came inside that push is what proves who it is for.
+export class SameAsYesterdayDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  token: string;
+
+  // The device's own date, because "today" depends on the user's timezone.
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'date must be YYYY-MM-DD' })
+  date: string;
 }
