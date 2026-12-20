@@ -24,7 +24,7 @@ export class NotificationsService {
 
   // controller functions
 
-  // Daily reminders are push only, so they are left out of the list.
+  // A daily reminder is listed for 24 hours only, so old ones never pile up.
   async getMyNotifications(req: AuthenticatedRequest): Promise<NotificationResult[]> {
     try {
       this.loggerService.log('getMyNotifications {controller}');
@@ -35,7 +35,7 @@ export class NotificationsService {
         FROM notifications
         WHERE user_id = $1
           AND is_dismissed = FALSE
-          AND type <> 'daily_reminder'
+          AND (type <> 'daily_reminder' OR created_at > NOW() - INTERVAL '24 hours')
         ORDER BY created_at DESC, id DESC
         LIMIT $2
       `, [user_id, LIST_LIMIT]);
@@ -66,7 +66,7 @@ export class NotificationsService {
         WHERE user_id = $1
           AND read_at IS NULL
           AND is_dismissed = FALSE
-          AND type <> 'daily_reminder'
+          AND (type <> 'daily_reminder' OR created_at > NOW() - INTERVAL '24 hours')
       `, [user_id]);
       return { count: Number(rows[0]?.count ?? 0) };
     } catch (error) {
@@ -87,7 +87,7 @@ export class NotificationsService {
         WHERE user_id = $1
           AND read_at IS NULL
           AND is_dismissed = FALSE
-          AND type <> 'daily_reminder'
+          AND (type <> 'daily_reminder' OR created_at > NOW() - INTERVAL '24 hours')
       `, [user_id]);
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
