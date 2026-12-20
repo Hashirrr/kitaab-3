@@ -125,8 +125,7 @@ export class NotificationsService {
         title: notification_title,
         body: notification_description,
         url: '/notifications',
-        tag: `deed-recommendation-${data.key}`,
-        actions: [{ action: 'view', title: 'View Notifications' }]
+        tag: `deed-recommendation-${data.key}`
       });
       return { created: rows.length };
     } catch (error) {
