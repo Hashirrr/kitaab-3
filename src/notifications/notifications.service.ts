@@ -244,7 +244,12 @@ export class NotificationsService {
       title: notification_title,
       body: notification_description,
       url: data.url,
-      tag: 'daily-reminder'
+      tag: 'daily-reminder',
+      // Maybe Later comes first: it only closes the notification.
+      actions: [
+        { action: 'dismiss', title: 'Maybe Later' },
+        { action: 'same_as_yesterday', title: 'Same as Yesterday', url: '/records?same_as_yesterday=1' }
+      ]
     });
     return { created: rows.length };
   }
