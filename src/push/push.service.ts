@@ -80,27 +80,60 @@ export class PushService {
         FROM push_subscriptions
         WHERE user_id = ANY($1::bigint[])
       `, [items.map((item) => item.user_id)]);
-      const gone: string[] = [];
-      for (let start = 0; start < rows.length; start += SEND_BATCH_SIZE) {
-        await Promise.all(rows.slice(start, start + SEND_BATCH_SIZE).map(async (row) => {
-          try {
-            await this.withDeadline(webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, messages.get(String(row.user_id)) as string, { TTL: ttl, timeout: SEND_TIMEOUT_MS }));
-          } catch (error) {
-            if (GONE_STATUS_CODES.includes(error.statusCode)) gone.push(row.id);
-            else this.loggerService.error(`Push failed: ${error.message}`, error.statusCode ?? HttpStatus.INTERNAL_SERVER_ERROR);
-          }
-        }));
-      }
-      // The browser says these devices no longer exist (uninstalled or permission removed).
-      if (gone.length) {
-        await this.postgresService.query('DELETE FROM push_subscriptions WHERE id = ANY($1::bigint[])', [gone]);
-      }
+      await this.deliver(rows, (row) => messages.get(String(row.user_id)) as string, ttl);
+    } catch (error) {
+      this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  // The ids of one user's subscribed devices, so a caller can prepare something for each of them.
+  async getDeviceIds(user_id: number): Promise<string[]> {
+    try {
+      this.loggerService.log('getDeviceIds {service}');
+      const rows = await this.postgresService.query<{ id: string }>('SELECT id FROM push_subscriptions WHERE user_id = $1', [user_id]);
+      return rows.map((row) => String(row.id));
+    } catch (error) {
+      this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+      return [];
+    }
+  }
+
+  // Same, when each of one user's devices gets its own payload (built from the device id).
+  async sendToDevices(user_id: number, build: (device_id: string) => PushPayload, ttl: number = TTL_SECONDS): Promise<void> {
+    try {
+      this.loggerService.log('sendToDevices {service}');
+      if (!this.isConfigured()) return;
+      const rows = await this.postgresService.query<PushSubscriptionRowInterface>(`
+        SELECT id, user_id, endpoint, p256dh, auth
+        FROM push_subscriptions
+        WHERE user_id = $1
+      `, [user_id]);
+      await this.deliver(rows, (row) => JSON.stringify(build(String(row.id))), ttl);
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
     }
   }
 
   // helper functions
+
+  private async deliver(rows: PushSubscriptionRowInterface[], messageFor: (row: PushSubscriptionRowInterface) => string, ttl: number): Promise<void> {
+    this.loggerService.log('deliver {helper}');
+    const gone: string[] = [];
+    for (let start = 0; start < rows.length; start += SEND_BATCH_SIZE) {
+      await Promise.all(rows.slice(start, start + SEND_BATCH_SIZE).map(async (row) => {
+        try {
+          await this.withDeadline(webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, messageFor(row), { TTL: ttl, timeout: SEND_TIMEOUT_MS }));
+        } catch (error) {
+          if (GONE_STATUS_CODES.includes(error.statusCode)) gone.push(row.id);
+          else this.loggerService.error(`Push failed: ${error.message}`, error.statusCode ?? HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+      }));
+    }
+    // The browser says these devices no longer exist (uninstalled or permission removed).
+    if (gone.length) {
+      await this.postgresService.query('DELETE FROM push_subscriptions WHERE id = ANY($1::bigint[])', [gone]);
+    }
+  }
 
   private isConfigured(): boolean {
     this.loggerService.log('isConfigured {helper}');

@@ -136,20 +136,19 @@ export class SupportService {
     }
   }
 
-  // Public: the token from the support push is the only proof. It works once, within 24 hours, and the claim and the
-  // saved message happen together so a failed save does not use it up. Answering also clears the notification.
+  // Public: the token from the support push is the only proof. Each device has its own, and each works once, within 24 hours;
+  // the claim and the saved message happen together so a failed save does not use it up. Answering also clears the notification.
   async quickReply({ token, message }: QuickReplyDto): Promise<SupportMessageResult> {
     try {
       this.loggerService.log('quickReply {controller}');
       const { user_id, row } = await this.postgresService.transaction(async (client) => {
         const claimed = await client.query<{ user_id: string }>(`
           UPDATE notifications
-          SET data = data || jsonb_build_object('action_used_at', NOW()),
+          SET data = jsonb_set(data, '{action_token_hashes}', (data -> 'action_token_hashes') - $1::text),
               is_dismissed = TRUE,
               read_at = COALESCE(read_at, NOW())
           WHERE type = 'unread_support_message'
-            AND data ->> 'action_token_hash' = $1
-            AND data ->> 'action_used_at' IS NULL
+            AND data -> 'action_token_hashes' @> jsonb_build_array($1::text)
             AND created_at > NOW() - INTERVAL '24 hours'
           RETURNING user_id
         `, [createHash('sha256').update(token).digest('hex')]);

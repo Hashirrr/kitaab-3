@@ -39,7 +39,7 @@ export class NotificationsService {
       const { sub: user_id, type } = req.user;
       this.assertAccessToken(type);
       const rows = await this.postgresService.query<NotificationRowInterface>(`
-        SELECT id, type, title, description, data - 'action_token_hash' - 'action_used_at' AS data, read_at, created_at
+        SELECT id, type, title, description, data - 'action_token_hash' - 'action_used_at' - 'action_token_hashes' AS data, read_at, created_at
         FROM notifications
         WHERE user_id = $1
           AND is_dismissed = FALSE
@@ -244,16 +244,18 @@ export class NotificationsService {
     try {
       this.loggerService.log('notifySupportReply {service}');
       const preview = text.length > SUPPORT_PREVIEW_LENGTH ? `${text.slice(0, SUPPORT_PREVIEW_LENGTH).trimEnd()}…` : text;
-      // Each reply gets a fresh token, so only the newest push can answer. Only its hash is saved.
-      const token = randomBytes(24).toString('base64url');
-      const token_hash = this.hashToken(token);
+      // Each device gets its own token for this reply, so one device using its token never blocks another. A new reply
+      // replaces them all, so only the newest push can answer. Only the hashes are saved.
+      const devices = await this.pushService.getDeviceIds(user_id);
+      const tokens = new Map(devices.map((id) => [id, randomBytes(24).toString('base64url')]));
+      const token_hashes = [...tokens.values()].map((token) => this.hashToken(token));
       const updated = await this.postgresService.query<{ unread_count: string }>(`
         UPDATE notifications
         SET description = $2,
             read_at = NULL,
             created_at = NOW(),
-            data = (jsonb_set(data, '{unread_count}', to_jsonb(COALESCE((data ->> 'unread_count')::int, 1) + 1)) - 'action_used_at')
-                   || jsonb_build_object('action_token_hash', $4::text),
+            data = jsonb_set(data, '{unread_count}', to_jsonb(COALESCE((data ->> 'unread_count')::int, 1) + 1))
+                   || jsonb_build_object('action_token_hashes', $4::jsonb),
             title = $3
         WHERE id = (
           SELECT id
@@ -265,33 +267,33 @@ export class NotificationsService {
           LIMIT 1
         )
         RETURNING data ->> 'unread_count' AS unread_count
-      `, [user_id, preview, SUPPORT_TITLE, token_hash]);
+      `, [user_id, preview, SUPPORT_TITLE, JSON.stringify(token_hashes)]);
       if (!updated.length) {
         await this.postgresService.query(`
           INSERT INTO notifications (user_id, type, title, description, data)
           VALUES ($1, 'unread_support_message', $2, $3, $4::jsonb)
-        `, [user_id, SUPPORT_TITLE, preview, JSON.stringify({ url: SUPPORT_URL, unread_count: 1, action_token_hash: token_hash })]);
+        `, [user_id, SUPPORT_TITLE, preview, JSON.stringify({ url: SUPPORT_URL, unread_count: 1, action_token_hashes: token_hashes })]);
       }
       // Without a known address for this backend there are no buttons, and a tap still opens the chat.
       const api = this.apiBaseUrl(req);
-      await this.pushService.sendToUsers([user_id], {
+      await this.pushService.sendToDevices(user_id, (device_id) => ({
         title: SUPPORT_TITLE,
         body: preview,
         url: SUPPORT_URL,
         tag: 'support-message',
-        ...(api && {
+        ...(api && tokens.has(device_id) && {
           actions: [
-            { action: SUPPORT_TEXT_ACTION, title: 'Reply', type: 'text' as const, placeholder: 'Type a reply…' },
+            { action: SUPPORT_TEXT_ACTION, title: 'Reply', type: 'text' as const, placeholder: 'Type a reply…', url: `${SUPPORT_URL}?reply=1` },
             { action: SUPPORT_PRESET_ACTION, title: SUPPORT_PRESET_TITLE }
           ],
           quick_reply: {
             endpoint: `${api}/support/actions/quick-reply`,
-            token,
+            token: tokens.get(device_id) as string,
             text_action: SUPPORT_TEXT_ACTION,
             presets: { [SUPPORT_PRESET_ACTION]: SUPPORT_PRESET_MESSAGE }
           }
         })
-      });
+      }));
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
     }
