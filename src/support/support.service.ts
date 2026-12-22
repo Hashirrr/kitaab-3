@@ -1,10 +1,11 @@
 import * as Ably from 'ably';
+import { createHash } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { Logger } from '../logger/logger.service';
 import { PostgresService } from '../database/postgres/postgres.service';
 import type { AuthenticatedRequest } from '../auth/auth.interface';
 import { NotificationsService } from '../notifications/notifications.service';
-import { CreateSupportMessageDto } from './support.dto';
+import { CreateSupportMessageDto, QuickReplyDto } from './support.dto';
 import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
 import { SupportConversationResult, SupportMessageResult, SupportMessageRowInterface, SupportTokenResult } from './support.interface';
 
@@ -127,8 +128,43 @@ export class SupportService {
         this.loggerService.error('User not found', HttpStatus.NOT_FOUND);
         throw new HttpException('User not found', HttpStatus.NOT_FOUND);
       }
-      await this.notificationsService.notifySupportReply(user_id, body.message);
+      await this.notificationsService.notifySupportReply(user_id, body.message, req);
       return this.publishMessage(user_id, rows[0]);
+    } catch (error) {
+      this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  // Public: the token from the support push is the only proof. It works once, within 24 hours, and the claim and the
+  // saved message happen together so a failed save does not use it up. Answering also clears the notification.
+  async quickReply({ token, message }: QuickReplyDto): Promise<SupportMessageResult> {
+    try {
+      this.loggerService.log('quickReply {controller}');
+      const { user_id, row } = await this.postgresService.transaction(async (client) => {
+        const claimed = await client.query<{ user_id: string }>(`
+          UPDATE notifications
+          SET data = data || jsonb_build_object('action_used_at', NOW()),
+              is_dismissed = TRUE,
+              read_at = COALESCE(read_at, NOW())
+          WHERE type = 'unread_support_message'
+            AND data ->> 'action_token_hash' = $1
+            AND data ->> 'action_used_at' IS NULL
+            AND created_at > NOW() - INTERVAL '24 hours'
+          RETURNING user_id
+        `, [createHash('sha256').update(token).digest('hex')]);
+        if (!claimed.length) {
+          this.loggerService.error('This reply link has expired or was already used', HttpStatus.GONE);
+          throw new HttpException('This reply link has expired or was already used', HttpStatus.GONE);
+        }
+        const inserted = await client.query<SupportMessageRowInterface>(`
+          INSERT INTO support_messages (user_id, sender_type, message)
+          VALUES ($1, FALSE, $2)
+          RETURNING support_message_id, sender_type, message, created_at
+        `, [claimed[0].user_id, message]);
+        return { user_id: Number(claimed[0].user_id), row: inserted[0] };
+      });
+      return this.publishMessage(user_id, row);
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
       throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);

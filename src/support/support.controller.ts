@@ -1,5 +1,5 @@
 import { SupportService } from './support.service';
-import { CreateSupportMessageDto } from './support.dto';
+import { CreateSupportMessageDto, QuickReplyDto } from './support.dto';
 import type { AuthenticatedRequest } from '../auth/auth.interface';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Req } from '@nestjs/common';
 import { SupportConversationResult, SupportMessageResult, SupportTokenResult } from './support.interface';
@@ -13,6 +13,13 @@ export class SupportController {
   @HttpCode(HttpStatus.OK)
   token(@Req() req: AuthenticatedRequest): Promise<SupportTokenResult> {
     return this.supportService.token(req);
+  }
+
+  // Public: there is no login, the token inside the support push is the proof. See the guard's excluded urls.
+  @Post('actions/quick-reply')
+  @HttpCode(HttpStatus.CREATED)
+  quickReply(@Body() body: QuickReplyDto): Promise<SupportMessageResult> {
+    return this.supportService.quickReply(body);
   }
 
   @Post('messages')

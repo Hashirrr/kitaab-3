@@ -15,6 +15,10 @@ const DEFAULT_REMINDER_URL = '/records';
 const SUPPORT_URL = '/support';
 const SUPPORT_TITLE = 'New message from Support';
 const SUPPORT_PREVIEW_LENGTH = 120;
+const SUPPORT_TEXT_ACTION = 'reply';
+const SUPPORT_PRESET_ACTION = 'thanks';
+const SUPPORT_PRESET_TITLE = 'Thanks';
+const SUPPORT_PRESET_MESSAGE = 'Thanks!';
 
 @Injectable()
 export class NotificationsService {
@@ -236,16 +240,20 @@ export class NotificationsService {
   // Called when support replies. One notification per user stays open while they have unread replies: a new reply
   // refreshes it (newer text, higher count, unread again) instead of adding another card. Never throws, because the
   // reply itself is already saved.
-  async notifySupportReply(user_id: number, text: string): Promise<void> {
+  async notifySupportReply(user_id: number, text: string, req: AuthenticatedRequest): Promise<void> {
     try {
       this.loggerService.log('notifySupportReply {service}');
       const preview = text.length > SUPPORT_PREVIEW_LENGTH ? `${text.slice(0, SUPPORT_PREVIEW_LENGTH).trimEnd()}…` : text;
+      // Each reply gets a fresh token, so only the newest push can answer. Only its hash is saved.
+      const token = randomBytes(24).toString('base64url');
+      const token_hash = this.hashToken(token);
       const updated = await this.postgresService.query<{ unread_count: string }>(`
         UPDATE notifications
         SET description = $2,
             read_at = NULL,
             created_at = NOW(),
-            data = jsonb_set(data, '{unread_count}', to_jsonb(COALESCE((data ->> 'unread_count')::int, 1) + 1)),
+            data = (jsonb_set(data, '{unread_count}', to_jsonb(COALESCE((data ->> 'unread_count')::int, 1) + 1)) - 'action_used_at')
+                   || jsonb_build_object('action_token_hash', $4::text),
             title = $3
         WHERE id = (
           SELECT id
@@ -257,14 +265,33 @@ export class NotificationsService {
           LIMIT 1
         )
         RETURNING data ->> 'unread_count' AS unread_count
-      `, [user_id, preview, SUPPORT_TITLE]);
+      `, [user_id, preview, SUPPORT_TITLE, token_hash]);
       if (!updated.length) {
         await this.postgresService.query(`
           INSERT INTO notifications (user_id, type, title, description, data)
           VALUES ($1, 'unread_support_message', $2, $3, $4::jsonb)
-        `, [user_id, SUPPORT_TITLE, preview, JSON.stringify({ url: SUPPORT_URL, unread_count: 1 })]);
+        `, [user_id, SUPPORT_TITLE, preview, JSON.stringify({ url: SUPPORT_URL, unread_count: 1, action_token_hash: token_hash })]);
       }
-      await this.pushService.sendToUsers([user_id], { title: SUPPORT_TITLE, body: preview, url: SUPPORT_URL, tag: 'support-message' });
+      // Without a known address for this backend there are no buttons, and a tap still opens the chat.
+      const api = this.apiBaseUrl(req);
+      await this.pushService.sendToUsers([user_id], {
+        title: SUPPORT_TITLE,
+        body: preview,
+        url: SUPPORT_URL,
+        tag: 'support-message',
+        ...(api && {
+          actions: [
+            { action: SUPPORT_TEXT_ACTION, title: 'Reply', type: 'text' as const, placeholder: 'Type a reply…' },
+            { action: SUPPORT_PRESET_ACTION, title: SUPPORT_PRESET_TITLE }
+          ],
+          quick_reply: {
+            endpoint: `${api}/support/actions/quick-reply`,
+            token,
+            text_action: SUPPORT_TEXT_ACTION,
+            presets: { [SUPPORT_PRESET_ACTION]: SUPPORT_PRESET_MESSAGE }
+          }
+        })
+      });
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
     }

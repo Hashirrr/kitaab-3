@@ -20,6 +20,7 @@ export class JwtAuthGuard implements CanActivate {
     '/auth/email-verify',
     '/auth/reset-password',
     '/notifications/actions/same-as-yesterday',
+    '/support/actions/quick-reply',
     '/auth/forgot-password',
     '/database/connection-check'
   ];
