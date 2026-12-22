@@ -1,7 +1,7 @@
 import { SupportService } from './support.service';
 import { CreateSupportMessageDto } from './support.dto';
 import type { AuthenticatedRequest } from '../auth/auth.interface';
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Req } from '@nestjs/common';
 import { SupportConversationResult, SupportMessageResult, SupportTokenResult } from './support.interface';
 
 @Controller('support')
@@ -24,6 +24,12 @@ export class SupportController {
   @Get('messages')
   getMyMessages(@Req() req: AuthenticatedRequest): Promise<SupportMessageResult[]> {
     return this.supportService.getMyMessages(req);
+  }
+
+  @Patch('messages/read')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async markMyMessagesRead(@Req() req: AuthenticatedRequest): Promise<void> {
+    await this.supportService.markMyMessagesRead(req);
   }
 
   @Get('conversations')

@@ -12,6 +12,9 @@ import { SameAsYesterdayResult, CreateNotificationResult, CreateRecommendationsR
 
 const LIST_LIMIT = 100;
 const DEFAULT_REMINDER_URL = '/records';
+const SUPPORT_URL = '/support';
+const SUPPORT_TITLE = 'New message from Support';
+const SUPPORT_PREVIEW_LENGTH = 120;
 
 @Injectable()
 export class NotificationsService {
@@ -225,6 +228,62 @@ export class NotificationsService {
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
       throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  // service functions
+
+  // Called when support replies. One notification per user stays open while they have unread replies: a new reply
+  // refreshes it (newer text, higher count, unread again) instead of adding another card. Never throws, because the
+  // reply itself is already saved.
+  async notifySupportReply(user_id: number, text: string): Promise<void> {
+    try {
+      this.loggerService.log('notifySupportReply {service}');
+      const preview = text.length > SUPPORT_PREVIEW_LENGTH ? `${text.slice(0, SUPPORT_PREVIEW_LENGTH).trimEnd()}…` : text;
+      const updated = await this.postgresService.query<{ unread_count: string }>(`
+        UPDATE notifications
+        SET description = $2,
+            read_at = NULL,
+            created_at = NOW(),
+            data = jsonb_set(data, '{unread_count}', to_jsonb(COALESCE((data ->> 'unread_count')::int, 1) + 1)),
+            title = $3
+        WHERE id = (
+          SELECT id
+          FROM notifications
+          WHERE user_id = $1
+            AND type = 'unread_support_message'
+            AND is_dismissed = FALSE
+          ORDER BY id DESC
+          LIMIT 1
+        )
+        RETURNING data ->> 'unread_count' AS unread_count
+      `, [user_id, preview, SUPPORT_TITLE]);
+      if (!updated.length) {
+        await this.postgresService.query(`
+          INSERT INTO notifications (user_id, type, title, description, data)
+          VALUES ($1, 'unread_support_message', $2, $3, $4::jsonb)
+        `, [user_id, SUPPORT_TITLE, preview, JSON.stringify({ url: SUPPORT_URL, unread_count: 1 })]);
+      }
+      await this.pushService.sendToUsers([user_id], { title: SUPPORT_TITLE, body: preview, url: SUPPORT_URL, tag: 'support-message' });
+    } catch (error) {
+      this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  // Called when the user opens the chat or sees a reply arrive live. The row is kept, only hidden.
+  async clearSupportMessages(user_id: number): Promise<void> {
+    try {
+      this.loggerService.log('clearSupportMessages {service}');
+      await this.postgresService.query(`
+        UPDATE notifications
+        SET is_dismissed = TRUE,
+            read_at = COALESCE(read_at, NOW())
+        WHERE user_id = $1
+          AND type = 'unread_support_message'
+          AND is_dismissed = FALSE
+      `, [user_id]);
+    } catch (error) {
+      this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
     }
   }
 

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Logger } from '../logger/logger.service';
 import { PostgresService } from '../database/postgres/postgres.service';
 import type { AuthenticatedRequest } from '../auth/auth.interface';
+import { NotificationsService } from '../notifications/notifications.service';
 import { CreateSupportMessageDto } from './support.dto';
 import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
 import { SupportConversationResult, SupportMessageResult, SupportMessageRowInterface, SupportTokenResult } from './support.interface';
@@ -18,7 +19,8 @@ export class SupportService {
   constructor(
     private readonly loggerService: Logger,
     private readonly configService: ConfigService,
-    private readonly postgresService: PostgresService
+    private readonly postgresService: PostgresService,
+    private readonly notificationsService: NotificationsService
   ) {}
 
   // controller functions
@@ -125,7 +127,21 @@ export class SupportService {
         this.loggerService.error('User not found', HttpStatus.NOT_FOUND);
         throw new HttpException('User not found', HttpStatus.NOT_FOUND);
       }
+      await this.notificationsService.notifySupportReply(user_id, body.message);
       return this.publishMessage(user_id, rows[0]);
+    } catch (error) {
+      this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  // The user has seen the chat, so its notification is cleared.
+  async markMyMessagesRead(req: AuthenticatedRequest): Promise<void> {
+    try {
+      this.loggerService.log('markMyMessagesRead {controller}');
+      const { sub: user_id, type } = req.user;
+      this.assertAccessToken(type);
+      await this.notificationsService.clearSupportMessages(user_id);
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
       throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
