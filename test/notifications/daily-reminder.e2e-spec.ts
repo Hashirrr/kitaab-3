@@ -47,8 +47,8 @@ describe('Daily reminder (e2e)', () => {
     config = { SUPPORT_AGENT_EMAIL: 'agent@example.com', CRON_SECRET: 'cron-key' };
     query.mockReset();
     query.mockImplementation(async (sql: string, params?: unknown[]) =>
-      sql.includes('INSERT INTO notifications')
-        ? (params?.[0] as number[]).map((id) => ({ id: String(100 + id), user_id: String(id) }))
+      sql.includes('INSERT INTO user_notifications')
+        ? (params?.[5] as number[]).map((id) => ({ user_id: String(id) }))
         : [{ id: '1' }, { id: '2' }, { id: '3' }]);
     pushMock.sendToEachUser.mockClear();
   });

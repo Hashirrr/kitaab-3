@@ -143,14 +143,16 @@ export class SupportService {
       this.loggerService.log('quickReply {controller}');
       const { user_id, row } = await this.postgresService.transaction(async (client) => {
         const claimed = await client.query<{ user_id: string }>(`
-          UPDATE notifications
-          SET data = jsonb_set(data, '{action_token_hashes}', (data -> 'action_token_hashes') - $1::text),
+          UPDATE user_notifications un
+          SET action_token_hashes = array_remove(un.action_token_hashes, $1::text),
               is_dismissed = TRUE,
-              read_at = COALESCE(read_at, NOW())
-          WHERE type = 'unread_support_message'
-            AND data -> 'action_token_hashes' @> jsonb_build_array($1::text)
-            AND created_at > NOW() - INTERVAL '24 hours'
-          RETURNING user_id
+              read_at = COALESCE(un.read_at, NOW())
+          FROM notification_messages m
+          WHERE m.id = un.message_id
+            AND m.type = 'unread_support_message'
+            AND un.action_token_hashes @> ARRAY[$1::text]
+            AND un.created_at > NOW() - INTERVAL '24 hours'
+          RETURNING un.user_id
         `, [createHash('sha256').update(token).digest('hex')]);
         if (!claimed.length) {
           this.loggerService.error('This reply link has expired or was already used', HttpStatus.GONE);

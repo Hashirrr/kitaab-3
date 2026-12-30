@@ -8,9 +8,10 @@ import { CreateDeedRecommendationDto, CreateNotificationDto, DailyReminderDataDt
 import { PostgresService } from '../database/postgres/postgres.service';
 import type { AuthenticatedRequest } from '../auth/auth.interface';
 import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
-import { SameAsYesterdayResult, CreateNotificationResult, CreateRecommendationsResult, NotificationResult, NotificationRowInterface, UnreadCountResult } from './notifications.interface';
+import { SameAsYesterdayResult, CreateNotificationResult, CreateRecommendationsResult, NotificationResult, NotificationRowInterface, NotificationType, UnreadCountResult } from './notifications.interface';
 
 const LIST_LIMIT = 100;
+const REMINDER_KEEP_DAYS = 3;
 const DEFAULT_REMINDER_URL = '/records';
 const SUPPORT_URL = '/support';
 const SUPPORT_TITLE = 'New message from Support';
@@ -39,12 +40,13 @@ export class NotificationsService {
       const { sub: user_id, type } = req.user;
       this.assertAccessToken(type);
       const rows = await this.postgresService.query<NotificationRowInterface>(`
-        SELECT id, type, title, description, data - 'action_token_hash' - 'action_used_at' - 'action_token_hashes' AS data, read_at, created_at
-        FROM notifications
-        WHERE user_id = $1
-          AND is_dismissed = FALSE
-          AND (type <> 'daily_reminder' OR created_at > NOW() - INTERVAL '24 hours')
-        ORDER BY created_at DESC, id DESC
+        SELECT un.id, m.type, m.title, m.description, m.data, un.read_at, un.created_at
+        FROM user_notifications un
+        INNER JOIN notification_messages m ON m.id = un.message_id
+        WHERE un.user_id = $1
+          AND un.is_dismissed = FALSE
+          AND (m.type <> 'daily_reminder' OR un.created_at > NOW() - INTERVAL '24 hours')
+        ORDER BY un.created_at DESC, un.id DESC
         LIMIT $2
       `, [user_id, LIST_LIMIT]);
       return rows.map((row) => ({
@@ -70,11 +72,12 @@ export class NotificationsService {
       this.assertAccessToken(type);
       const rows = await this.postgresService.query<{ count: string }>(`
         SELECT COUNT(*) AS count
-        FROM notifications
-        WHERE user_id = $1
-          AND read_at IS NULL
-          AND is_dismissed = FALSE
-          AND (type <> 'daily_reminder' OR created_at > NOW() - INTERVAL '24 hours')
+        FROM user_notifications un
+        INNER JOIN notification_messages m ON m.id = un.message_id
+        WHERE un.user_id = $1
+          AND un.read_at IS NULL
+          AND un.is_dismissed = FALSE
+          AND (m.type <> 'daily_reminder' OR un.created_at > NOW() - INTERVAL '24 hours')
       `, [user_id]);
       return { count: Number(rows[0]?.count ?? 0) };
     } catch (error) {
@@ -90,12 +93,14 @@ export class NotificationsService {
       const { sub: user_id, type } = req.user;
       this.assertAccessToken(type);
       await this.postgresService.query(`
-        UPDATE notifications
+        UPDATE user_notifications un
         SET read_at = NOW()
-        WHERE user_id = $1
-          AND read_at IS NULL
-          AND is_dismissed = FALSE
-          AND (type <> 'daily_reminder' OR created_at > NOW() - INTERVAL '24 hours')
+        FROM notification_messages m
+        WHERE m.id = un.message_id
+          AND un.user_id = $1
+          AND un.read_at IS NULL
+          AND un.is_dismissed = FALSE
+          AND (m.type <> 'daily_reminder' OR un.created_at > NOW() - INTERVAL '24 hours')
       `, [user_id]);
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -115,27 +120,14 @@ export class NotificationsService {
       }
       const notification_title = title || this.recommendationTitle(data);
       const notification_description = description || this.recommendationDescription(data);
-      const rows = await this.postgresService.query<{ id: string; user_id: string }>(`
-        INSERT INTO notifications (user_id, type, title, description, data)
-        SELECT u.id, 'deed_recommendation', $2, $3, $4::jsonb
-        FROM users u
-        WHERE u.id = ANY($1::int[])
-          AND NOT EXISTS (
-            SELECT 1
-            FROM notifications n
-            WHERE n.user_id = u.id
-              AND n.type = 'deed_recommendation'
-              AND n.data ->> 'key' = $5
-          )
-        RETURNING id, user_id
-      `, [user_ids, notification_title, notification_description, JSON.stringify(data), data.key]);
-      await this.pushService.sendToUsers(rows.map((row) => Number(row.user_id)), {
+      const created = await this.saveForUsers('deed_recommendation', data.key, notification_title, notification_description, data, user_ids);
+      await this.pushService.sendToUsers(created, {
         title: notification_title,
         body: notification_description,
         url: '/notifications',
         tag: `deed-recommendation-${data.key}`
       });
-      return { created: rows.length };
+      return { created: created.length };
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
       throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -174,7 +166,9 @@ export class NotificationsService {
       this.loggerService.log('sendDailyReminder {controller}');
       this.assertCronSecret(req);
       const reminder = await this.validatedData(DailyReminderDataDto, {});
-      return await this.createDailyReminders(await this.getAllUserIds(), undefined, undefined, reminder, req);
+      const result = await this.createDailyReminders(await this.getAllUserIds(), undefined, undefined, reminder, req);
+      await this.deleteOldReminders();
+      return result;
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
       throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -194,15 +188,17 @@ export class NotificationsService {
       }
       const copied = await this.postgresService.transaction(async (client) => {
         const claimed = await client.query<{ user_id: string }>(`
-          UPDATE notifications
-          SET data = data || jsonb_build_object('action_used_at', NOW()),
+          UPDATE user_notifications un
+          SET action_used_at = NOW(),
               is_dismissed = TRUE,
-              read_at = COALESCE(read_at, NOW())
-          WHERE type = 'daily_reminder'
-            AND data ->> 'action_token_hash' = $1
-            AND data ->> 'action_used_at' IS NULL
-            AND created_at > NOW() - INTERVAL '24 hours'
-          RETURNING user_id
+              read_at = COALESCE(un.read_at, NOW())
+          FROM notification_messages m
+          WHERE m.id = un.message_id
+            AND m.type = 'daily_reminder'
+            AND un.action_token_hashes @> ARRAY[$1::text]
+            AND un.action_used_at IS NULL
+            AND un.created_at > NOW() - INTERVAL '24 hours'
+          RETURNING un.user_id
         `, [this.hashToken(token)]);
         if (!claimed.length) {
           this.loggerService.error('This reminder has expired or was already used', HttpStatus.GONE);
@@ -254,9 +250,9 @@ export class NotificationsService {
 
   // service functions
 
-  // Called when support replies. One notification per user stays open while they have unread replies: a new reply
-  // refreshes it (newer text, higher count, unread again) instead of adding another card. Never throws, because the
-  // reply itself is already saved.
+  // Called when support replies. Each user has one support notification: a new reply refreshes it (newer text, unread
+  // again) instead of adding another card. The count goes up while it is open and starts again at 1 once it was cleared.
+  // Never throws, because the reply itself is already saved.
   async notifySupportReply(user_id: number, text: string, req: AuthenticatedRequest): Promise<void> {
     try {
       this.loggerService.log('notifySupportReply {service}');
@@ -266,31 +262,31 @@ export class NotificationsService {
       const devices = await this.pushService.getDeviceIds(user_id);
       const tokens = new Map(devices.map((id) => [id, randomBytes(24).toString('base64url')]));
       const token_hashes = [...tokens.values()].map((token) => this.hashToken(token));
-      const updated = await this.postgresService.query<{ unread_count: string }>(`
-        UPDATE notifications
-        SET description = $2,
-            read_at = NULL,
-            created_at = NOW(),
-            data = jsonb_set(data, '{unread_count}', to_jsonb(COALESCE((data ->> 'unread_count')::int, 1) + 1))
-                   || jsonb_build_object('action_token_hashes', $4::jsonb),
-            title = $3
-        WHERE id = (
-          SELECT id
-          FROM notifications
-          WHERE user_id = $1
-            AND type = 'unread_support_message'
-            AND is_dismissed = FALSE
-          ORDER BY id DESC
-          LIMIT 1
+      await this.postgresService.query(`
+        WITH message AS (
+          INSERT INTO notification_messages AS m (type, key, title, description, data)
+          VALUES ('unread_support_message', $2, $3, $4, $5::jsonb)
+          ON CONFLICT (type, key) DO UPDATE
+          SET title = EXCLUDED.title,
+              description = EXCLUDED.description,
+              data = EXCLUDED.data || jsonb_build_object('unread_count', COALESCE((
+                SELECT COALESCE((m.data ->> 'unread_count')::int, 1) + 1
+                FROM user_notifications un
+                WHERE un.message_id = m.id
+                  AND un.user_id = $1
+                  AND un.is_dismissed = FALSE
+              ), 1))
+          RETURNING m.id
         )
-        RETURNING data ->> 'unread_count' AS unread_count
-      `, [user_id, preview, SUPPORT_TITLE, JSON.stringify(token_hashes)]);
-      if (!updated.length) {
-        await this.postgresService.query(`
-          INSERT INTO notifications (user_id, type, title, description, data)
-          VALUES ($1, 'unread_support_message', $2, $3, $4::jsonb)
-        `, [user_id, SUPPORT_TITLE, preview, JSON.stringify({ url: SUPPORT_URL, unread_count: 1, action_token_hashes: token_hashes })]);
-      }
+        INSERT INTO user_notifications (user_id, message_id, action_token_hashes)
+        SELECT $1, id, $6::text[]
+        FROM message
+        ON CONFLICT (user_id, message_id) DO UPDATE
+        SET read_at = NULL,
+            is_dismissed = FALSE,
+            created_at = NOW(),
+            action_token_hashes = EXCLUDED.action_token_hashes
+      `, [user_id, `support-${user_id}`, SUPPORT_TITLE, preview, JSON.stringify({ url: SUPPORT_URL, unread_count: 1 }), token_hashes]);
       // Without a known address for this backend there are no buttons, and a tap still opens the chat.
       const api = this.apiBaseUrl(req);
       await this.pushService.sendToDevices(user_id, (device_id) => ({
@@ -321,12 +317,14 @@ export class NotificationsService {
     try {
       this.loggerService.log('clearSupportMessages {service}');
       await this.postgresService.query(`
-        UPDATE notifications
+        UPDATE user_notifications un
         SET is_dismissed = TRUE,
-            read_at = COALESCE(read_at, NOW())
-        WHERE user_id = $1
-          AND type = 'unread_support_message'
-          AND is_dismissed = FALSE
+            read_at = COALESCE(un.read_at, NOW())
+        FROM notification_messages m
+        WHERE m.id = un.message_id
+          AND un.user_id = $1
+          AND m.type = 'unread_support_message'
+          AND un.is_dismissed = FALSE
       `, [user_id]);
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -335,10 +333,50 @@ export class NotificationsService {
 
   // helper functions
 
+  // Saves the message once and links it to each user, then returns the users who are new to it. The same type and key
+  // never reach a user twice; sending it again with other wording updates the text for everyone who has it.
+  private async saveForUsers(type: NotificationType, key: string, title: string, description: string, data: object, user_ids: number[], token_hashes?: string[]): Promise<number[]> {
+    this.loggerService.log('saveForUsers {helper}');
+    const rows = await this.postgresService.query<{ user_id: string }>(`
+      WITH message AS (
+        INSERT INTO notification_messages (type, key, title, description, data)
+        VALUES ($1, $2, $3, $4, $5::jsonb)
+        ON CONFLICT (type, key) DO UPDATE
+        SET title = EXCLUDED.title,
+            description = EXCLUDED.description,
+            data = EXCLUDED.data
+        RETURNING id
+      )
+      INSERT INTO user_notifications (user_id, message_id, action_token_hashes)
+      SELECT u.id, message.id, CASE WHEN t.hash IS NULL THEN '{}'::text[] ELSE ARRAY[t.hash] END
+      FROM unnest($6::bigint[], $7::text[]) AS t(user_id, hash)
+      INNER JOIN users u ON u.id = t.user_id
+      CROSS JOIN message
+      ON CONFLICT (user_id, message_id) DO NOTHING
+      RETURNING user_id
+    `, [type, key, title, description, JSON.stringify(data), user_ids, token_hashes ?? []]);
+    return rows.map((row) => Number(row.user_id));
+  }
+
+  // Reminders are only listed for 24 hours. Deleting the message removes every user's row with it. Never throws,
+  // because the reminder itself is already sent.
+  private async deleteOldReminders(): Promise<void> {
+    try {
+      this.loggerService.log('deleteOldReminders {helper}');
+      await this.postgresService.query(`
+        DELETE FROM notification_messages
+        WHERE type = 'daily_reminder'
+          AND created_at < NOW() - make_interval(days => $1)
+      `, [REMINDER_KEEP_DAYS]);
+    } catch (error) {
+      this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
   private async updateOwned(notification_id: number, user_id: number, assignment: string): Promise<void> {
     this.loggerService.log('updateOwned {helper}');
     const rows = await this.postgresService.query<{ id: string }>(`
-      UPDATE notifications
+      UPDATE user_notifications
       SET ${assignment}
       WHERE id = $1
         AND user_id = $2
@@ -381,24 +419,11 @@ export class NotificationsService {
     const notification_description = description || 'Take a minute to reflect on your day and record your deeds.';
     const ids = [...new Set(user_ids)];
     const tokens = new Map(ids.map((id) => [id, randomBytes(24).toString('base64url')]));
-    const rows = await this.postgresService.query<{ id: string; user_id: string }>(`
-      INSERT INTO notifications (user_id, type, title, description, data)
-      SELECT u.id, 'daily_reminder', $2, $3, $4::jsonb || jsonb_build_object('action_token_hash', t.hash)
-      FROM unnest($1::int[], $6::text[]) AS t(user_id, hash)
-      INNER JOIN users u ON u.id = t.user_id
-      WHERE NOT EXISTS (
-        SELECT 1
-        FROM notifications n
-        WHERE n.user_id = u.id
-          AND n.type = 'daily_reminder'
-          AND n.data ->> 'key' = $5
-      )
-      RETURNING id, user_id
-    `, [ids, notification_title, notification_description, JSON.stringify(data), data.key, ids.map((id) => this.hashToken(tokens.get(id) as string))]);
+    const created = await this.saveForUsers('daily_reminder', data.key, notification_title, notification_description, data, ids, ids.map((id) => this.hashToken(tokens.get(id) as string)));
     // Without a known address for this backend the button falls back to opening the Records page.
     const api = this.apiBaseUrl(req);
-    await this.pushService.sendToEachUser(rows.map((row) => ({
-      user_id: Number(row.user_id),
+    await this.pushService.sendToEachUser(created.map((user_id) => ({
+      user_id,
       payload: {
         title: notification_title,
         body: notification_description,
@@ -409,10 +434,10 @@ export class NotificationsService {
           { action: 'same_as_yesterday', title: 'Same as Yesterday', url: '/records?same_as_yesterday=1' },
           { action: 'dismiss', title: 'Maybe Later' }
         ],
-        ...(api && { quick_action: { action: 'same_as_yesterday', endpoint: `${api}/notifications/actions/same-as-yesterday`, token: tokens.get(Number(row.user_id)) as string } })
+        ...(api && { quick_action: { action: 'same_as_yesterday', endpoint: `${api}/notifications/actions/same-as-yesterday`, token: tokens.get(user_id) as string } })
       }
     })));
-    return { created: rows.length };
+    return { created: created.length };
   }
 
   private async getAllUserIds(): Promise<number[]> {
