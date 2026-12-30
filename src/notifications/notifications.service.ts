@@ -42,7 +42,7 @@ export class NotificationsService {
       const rows = await this.postgresService.query<NotificationRowInterface>(`
         SELECT un.id, m.type, m.title, m.description, m.data, un.read_at, un.created_at
         FROM user_notifications un
-        INNER JOIN notification_messages m ON m.id = un.message_id
+        INNER JOIN notifications m ON m.id = un.notification_id
         WHERE un.user_id = $1
           AND un.is_dismissed = FALSE
           AND (m.type <> 'daily_reminder' OR un.created_at > NOW() - INTERVAL '24 hours')
@@ -73,7 +73,7 @@ export class NotificationsService {
       const rows = await this.postgresService.query<{ count: string }>(`
         SELECT COUNT(*) AS count
         FROM user_notifications un
-        INNER JOIN notification_messages m ON m.id = un.message_id
+        INNER JOIN notifications m ON m.id = un.notification_id
         WHERE un.user_id = $1
           AND un.read_at IS NULL
           AND un.is_dismissed = FALSE
@@ -95,8 +95,8 @@ export class NotificationsService {
       await this.postgresService.query(`
         UPDATE user_notifications un
         SET read_at = NOW()
-        FROM notification_messages m
-        WHERE m.id = un.message_id
+        FROM notifications m
+        WHERE m.id = un.notification_id
           AND un.user_id = $1
           AND un.read_at IS NULL
           AND un.is_dismissed = FALSE
@@ -192,8 +192,8 @@ export class NotificationsService {
           SET action_used_at = NOW(),
               is_dismissed = TRUE,
               read_at = COALESCE(un.read_at, NOW())
-          FROM notification_messages m
-          WHERE m.id = un.message_id
+          FROM notifications m
+          WHERE m.id = un.notification_id
             AND m.type = 'daily_reminder'
             AND un.action_token_hashes @> ARRAY[$1::text]
             AND un.action_used_at IS NULL
@@ -264,7 +264,7 @@ export class NotificationsService {
       const token_hashes = [...tokens.values()].map((token) => this.hashToken(token));
       await this.postgresService.query(`
         WITH message AS (
-          INSERT INTO notification_messages AS m (type, key, title, description, data)
+          INSERT INTO notifications AS m (type, key, title, description, data)
           VALUES ('unread_support_message', $2, $3, $4, $5::jsonb)
           ON CONFLICT (type, key) DO UPDATE
           SET title = EXCLUDED.title,
@@ -272,16 +272,16 @@ export class NotificationsService {
               data = EXCLUDED.data || jsonb_build_object('unread_count', COALESCE((
                 SELECT COALESCE((m.data ->> 'unread_count')::int, 1) + 1
                 FROM user_notifications un
-                WHERE un.message_id = m.id
+                WHERE un.notification_id = m.id
                   AND un.user_id = $1
                   AND un.is_dismissed = FALSE
               ), 1))
           RETURNING m.id
         )
-        INSERT INTO user_notifications (user_id, message_id, action_token_hashes)
+        INSERT INTO user_notifications (user_id, notification_id, action_token_hashes)
         SELECT $1, id, $6::text[]
         FROM message
-        ON CONFLICT (user_id, message_id) DO UPDATE
+        ON CONFLICT (user_id, notification_id) DO UPDATE
         SET read_at = NULL,
             is_dismissed = FALSE,
             created_at = NOW(),
@@ -320,8 +320,8 @@ export class NotificationsService {
         UPDATE user_notifications un
         SET is_dismissed = TRUE,
             read_at = COALESCE(un.read_at, NOW())
-        FROM notification_messages m
-        WHERE m.id = un.message_id
+        FROM notifications m
+        WHERE m.id = un.notification_id
           AND un.user_id = $1
           AND m.type = 'unread_support_message'
           AND un.is_dismissed = FALSE
@@ -339,7 +339,7 @@ export class NotificationsService {
     this.loggerService.log('saveForUsers {helper}');
     const rows = await this.postgresService.query<{ user_id: string }>(`
       WITH message AS (
-        INSERT INTO notification_messages (type, key, title, description, data)
+        INSERT INTO notifications (type, key, title, description, data)
         VALUES ($1, $2, $3, $4, $5::jsonb)
         ON CONFLICT (type, key) DO UPDATE
         SET title = EXCLUDED.title,
@@ -347,12 +347,12 @@ export class NotificationsService {
             data = EXCLUDED.data
         RETURNING id
       )
-      INSERT INTO user_notifications (user_id, message_id, action_token_hashes)
+      INSERT INTO user_notifications (user_id, notification_id, action_token_hashes)
       SELECT u.id, message.id, CASE WHEN t.hash IS NULL THEN '{}'::text[] ELSE ARRAY[t.hash] END
       FROM unnest($6::bigint[], $7::text[]) AS t(user_id, hash)
       INNER JOIN users u ON u.id = t.user_id
       CROSS JOIN message
-      ON CONFLICT (user_id, message_id) DO NOTHING
+      ON CONFLICT (user_id, notification_id) DO NOTHING
       RETURNING user_id
     `, [type, key, title, description, JSON.stringify(data), user_ids, token_hashes ?? []]);
     return rows.map((row) => Number(row.user_id));
@@ -364,7 +364,7 @@ export class NotificationsService {
     try {
       this.loggerService.log('deleteOldReminders {helper}');
       await this.postgresService.query(`
-        DELETE FROM notification_messages
+        DELETE FROM notifications
         WHERE type = 'daily_reminder'
           AND created_at < NOW() - make_interval(days => $1)
       `, [REMINDER_KEEP_DAYS]);

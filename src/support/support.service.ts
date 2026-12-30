@@ -147,8 +147,8 @@ export class SupportService {
           SET action_token_hashes = array_remove(un.action_token_hashes, $1::text),
               is_dismissed = TRUE,
               read_at = COALESCE(un.read_at, NOW())
-          FROM notification_messages m
-          WHERE m.id = un.message_id
+          FROM notifications m
+          WHERE m.id = un.notification_id
             AND m.type = 'unread_support_message'
             AND un.action_token_hashes @> ARRAY[$1::text]
             AND un.created_at > NOW() - INTERVAL '24 hours'
