@@ -19,6 +19,12 @@ export class NotificationsController {
     return this.notificationsService.getUnreadCount(req);
   }
 
+  // For the cron job: there is no login, the CRON_SECRET in the Authorization header is the proof. See the guard's excluded urls.
+  @Get('daily-reminder')
+  sendDailyReminder(@Req() req: AuthenticatedRequest): Promise<CreateNotificationResult> {
+    return this.notificationsService.sendDailyReminder(req);
+  }
+
   @Patch('read-all')
   @HttpCode(HttpStatus.NO_CONTENT)
   async markAllRead(@Req() req: AuthenticatedRequest): Promise<void> {

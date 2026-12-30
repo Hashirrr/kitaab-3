@@ -21,6 +21,7 @@ export class JwtAuthGuard implements CanActivate {
     '/auth/resend-link',
     '/auth/email-verify',
     '/auth/reset-password',
+    '/notifications/daily-reminder',
     '/notifications/actions/same-as-yesterday',
     '/support/actions/quick-reply',
     '/auth/forgot-password',

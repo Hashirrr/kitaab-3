@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { PushService } from '../push/push.service';
 import { Logger } from '../logger/logger.service';
@@ -153,11 +153,28 @@ export class NotificationsService {
           this.loggerService.error('data is required for a deed recommendation', HttpStatus.BAD_REQUEST);
           throw new HttpException('data is required for a deed recommendation', HttpStatus.BAD_REQUEST);
         }
+        if (!user_ids) {
+          this.loggerService.error('user_ids is required for a deed recommendation', HttpStatus.BAD_REQUEST);
+          throw new HttpException('user_ids is required for a deed recommendation', HttpStatus.BAD_REQUEST);
+        }
         const recommendation = await this.validatedData(RecommendationDataDto, data);
         return await this.createDeedRecommendations({ user_ids, title, description, data: recommendation }, req);
       }
       const reminder = await this.validatedData(DailyReminderDataDto, data ?? {});
-      return await this.createDailyReminders(user_ids, title, description, reminder, req);
+      return await this.createDailyReminders(user_ids ?? await this.getAllUserIds(), title, description, reminder, req);
+    } catch (error) {
+      this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  // Called by the cron job once a day. Reaches every user; a second call on the same day sends nothing new.
+  async sendDailyReminder(req: AuthenticatedRequest): Promise<CreateNotificationResult> {
+    try {
+      this.loggerService.log('sendDailyReminder {controller}');
+      this.assertCronSecret(req);
+      const reminder = await this.validatedData(DailyReminderDataDto, {});
+      return await this.createDailyReminders(await this.getAllUserIds(), undefined, undefined, reminder, req);
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
       throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -398,6 +415,12 @@ export class NotificationsService {
     return { created: rows.length };
   }
 
+  private async getAllUserIds(): Promise<number[]> {
+    this.loggerService.log('getAllUserIds {helper}');
+    const rows = await this.postgresService.query<{ id: string }>('SELECT id FROM users');
+    return rows.map((row) => Number(row.id));
+  }
+
   private hashToken(token: string): string {
     this.loggerService.log('hashToken {helper}');
     return createHash('sha256').update(token).digest('hex');
@@ -430,6 +453,17 @@ export class NotificationsService {
     if (type !== 'access') {
       this.loggerService.error('Invalid token type', HttpStatus.UNAUTHORIZED);
       throw new HttpException('Invalid token type', HttpStatus.UNAUTHORIZED);
+    }
+  }
+
+  // Without a CRON_SECRET on the server every call is refused. Hashing first gives both sides the same length to compare.
+  private assertCronSecret(req: AuthenticatedRequest): void {
+    this.loggerService.log('assertCronSecret {helper}');
+    const secret = this.configService.get<string>('CRON_SECRET')?.trim();
+    const given = req.headers.authorization ?? '';
+    if (!secret || !timingSafeEqual(Buffer.from(this.hashToken(given)), Buffer.from(this.hashToken(`Bearer ${secret}`)))) {
+      this.loggerService.error('Invalid cron secret', HttpStatus.UNAUTHORIZED);
+      throw new HttpException('Invalid cron secret', HttpStatus.UNAUTHORIZED);
     }
   }
 

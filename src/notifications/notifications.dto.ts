@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { MaxLength, ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Min, ValidateNested } from 'class-validator';
+import { MaxLength, ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 const Trimmed = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
 
@@ -129,12 +129,14 @@ export class CreateNotificationDto {
   @IsIn(NOTIFICATION_TYPES)
   type: CreatableNotificationType;
 
+  // A daily reminder can leave this out to reach every user. null and an empty list are refused, never read as everyone.
+  @ValidateIf((body: CreateNotificationDto) => body.user_ids !== undefined)
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(1000)
   @IsInt({ each: true })
   @Min(1, { each: true })
-  user_ids: number[];
+  user_ids?: number[];
 
   @IsString()
   @IsOptional()
