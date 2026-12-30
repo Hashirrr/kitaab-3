@@ -231,7 +231,6 @@ describe('DeedsController (e2e) - GET /deeds/analytics', () => {
         deed_id: 5,
         parent_deed_item_id: null,
         display_order: 0,
-        hide_type: 'none',
         created_at: new Date('2026-01-01T00:00:00.000Z').toISOString(),
       };
       postgresQueryMock.mockResolvedValueOnce([parentRow]);

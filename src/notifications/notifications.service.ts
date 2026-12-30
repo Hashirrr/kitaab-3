@@ -416,7 +416,7 @@ export class NotificationsService {
 
   private recommendationTitle({ category, deed }: RecommendationDataDto): string {
     this.loggerService.log('recommendationTitle {helper}');
-    return category === 'hasanaat' ? `Add ${deed.name} to your deeds?` : `Track ${deed.name} in Sayyi'aat?`;
+    return `Track ${deed.name} in ${category === 'hasanaat' ? 'Hasanaat' : "Sayyi'aat"}?`;
   }
 
   // The deed's own description is used exactly as written; nothing is added to it.

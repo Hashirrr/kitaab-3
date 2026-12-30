@@ -7,9 +7,11 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { SupportService } from '../../src/support/support.service';
 import { PostgresService } from '../../src/database/postgres/postgres.service';
 import { SupportController } from '../../src/support/support.controller';
+import { NotificationsService } from '../../src/notifications/notifications.service';
 
 const publishMock = jest.fn(async () => undefined);
 const channelsGetMock = jest.fn((_name: string) => ({ publish: publishMock }));
+const notificationsMock = { notifySupportReply: jest.fn(async () => undefined), clearSupportMessages: jest.fn(async () => undefined) };
 
 jest.mock('ably', () => ({
   Rest: jest.fn().mockImplementation(() => ({
@@ -29,6 +31,7 @@ async function createTestApp(user: Record<string, unknown>, config: Record<strin
       SupportService,
       { provide: Logger, useValue: logger },
       { provide: PostgresService, useValue: { query } },
+      { provide: NotificationsService, useValue: notificationsMock },
       { provide: ConfigService, useValue: { get: (key: string) => config[key] } },
     ],
   }).compile();
@@ -59,6 +62,7 @@ describe('SupportController (e2e)', () => {
     query.mockReset();
     publishMock.mockClear();
     channelsGetMock.mockClear();
+    notificationsMock.notifySupportReply.mockClear();
   });
 
   afterEach(async () => {
@@ -168,6 +172,7 @@ describe('SupportController (e2e)', () => {
       expect(query.mock.calls[0][1]).toEqual([7, 'on it']);
       expect(publishMock).toHaveBeenCalledWith('reply', expect.objectContaining({ text: 'on it' }));
       expect(channelsGetMock).toHaveBeenCalledWith('support:chat:7');
+      expect(notificationsMock.notifySupportReply).toHaveBeenCalledWith(7, 'on it', expect.anything());
     });
 
     it('-> reply to an unknown user is 404', async () => {
@@ -175,6 +180,7 @@ describe('SupportController (e2e)', () => {
       app = await createTestApp(SUPPORT_USER, CONFIG, query);
       await request(app.getHttpServer()).post('/support/conversations/999/messages').send({ message: 'hi' }).expect(404);
       expect(publishMock).not.toHaveBeenCalled();
+      expect(notificationsMock.notifySupportReply).not.toHaveBeenCalled();
     });
 
     it('-> 400 for a non-numeric user id', async () => {

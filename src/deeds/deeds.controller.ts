@@ -1,5 +1,6 @@
 import { DeedsService } from './deeds.service';
 import { DeedItemResult } from './deeds.interface';
+import { SupportOnly } from '../auth/support-only.decorator';
 import type { AuthenticatedRequest } from '../auth/auth.interface';
 import { CreateDeedItemDto, DeedAnalyticsDto, ReorderDeedItemsDto, UpdateDeedItemDto } from './deeds.dto';
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Query, Req } from '@nestjs/common';
@@ -9,6 +10,7 @@ export class DeedsController {
 
   constructor(private readonly deedsService: DeedsService) {}
 
+  @SupportOnly()
   @Get('analytics')
   @HttpCode(HttpStatus.OK)
   deedAnalytics(@Query() query: DeedAnalyticsDto) {

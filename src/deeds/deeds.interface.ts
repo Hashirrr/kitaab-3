@@ -3,7 +3,6 @@ import type { UserTableRow, VisitorAssociationRow } from '../users/users.interfa
 export type DeedCategoryType = 'hasanaat' | 'saiyyiaat';
 
 export type DeedType = 'scale' | 'count';
-export type HideType = 'none' | 'hide_from_all' | 'hide_from_graphs';
 export type DeedAnalyticsType = 'deeds_table' | 'scales_table' | 'records_table' | 'category' | 'users_association' | 'visitors_association' | 'parent_deed_association';
 
 export interface DeedQueryInterface {
@@ -18,7 +17,6 @@ export interface DeedItemResult {
   name: string;
   deed_id: number;
   created_at: Date;
-  hide_type?: HideType;
   deed_item_id: number;
   display_order: number;
   type?: DeedType | null;
@@ -31,7 +29,6 @@ export interface DeedItemResult {
 export interface FlatDeedItemNode {
   name: string;
   index: number;
-  hide_type: HideType;
   display_order: number;
   description: string | null;
   parent_index: number | null;
@@ -40,7 +37,6 @@ export interface FlatDeedItemNode {
 export interface DeedTableRow {
   deed_id: number;
   created_at: Date;
-  hide_type: HideType;
   deed_item_id: number;
   display_order: number;
   category_type: DeedCategoryType;

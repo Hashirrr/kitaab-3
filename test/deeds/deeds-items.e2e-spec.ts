@@ -24,7 +24,6 @@ describe('DeedsController (e2e) - POST /deeds/:category/items', () => {
     name: 'Daily prayer',
     description: 'Track daily prayer',
     display_order: 1,
-    hide_type: 'none',
   };
 
   const accessTokenPayload = {
@@ -41,7 +40,6 @@ describe('DeedsController (e2e) - POST /deeds/:category/items', () => {
     name: validPayload.name,
     description: validPayload.description,
     display_order: validPayload.display_order,
-    hide_type: validPayload.hide_type,
     created_at: new Date('2026-01-01T00:00:00.000Z'),
   };
 
@@ -149,7 +147,6 @@ describe('DeedsController (e2e) - POST /deeds/:category/items', () => {
       .send({
         name: '',
         display_order: -1,
-        hide_type: 'invalid',
       })
       .expect(400);
 
@@ -252,7 +249,6 @@ describe('DeedsController (e2e) - POST /deeds/:category/items', () => {
       .send({
         name: 'Example Deed',
         display_order: 21,
-        hide_type: 'none',
         children: [
           {
             name: 'Fajar',
@@ -279,18 +275,15 @@ describe('DeedsController (e2e) - POST /deeds/:category/items', () => {
         'Example Deed',
         null,
         21,
-        'none',
         [0],
         ['Fajar'],
         [null],
         [1],
-        ['none'],
         [1],
         [0],
         ['Farz'],
         [null],
         [1],
-        ['none'],
         [2],
       ]),
     );

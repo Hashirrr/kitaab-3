@@ -1,7 +1,7 @@
 import { applyDecorators } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
-import type { DeedAnalyticsType, HideType } from './deeds.interface';
-import { ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Min, Max, IsEnum, ValidateNested, IsBoolean, IsISO8601 } from 'class-validator';
+import type { DeedAnalyticsType } from './deeds.interface';
+import { ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Min, Max, ValidateNested, IsBoolean, IsISO8601 } from 'class-validator';
 
 const OptionalDate = () => applyDecorators(IsOptional(), IsISO8601());
 const OptionalText = () => applyDecorators(IsOptional(), IsString(), IsNotEmpty());
@@ -29,11 +29,6 @@ export class CreateDeedItemDto {
   @IsOptional()
   @Type(() => Number)
   display_order?: number;
-
-  @IsString()
-  @IsOptional()
-  @IsIn(['none', 'hide_from_all', 'hide_from_graphs'])
-  hide_type?: HideType;
 
   @IsArray()
   @IsOptional()
@@ -65,10 +60,6 @@ export class UpdateDeedItemDto {
   @IsOptional()
   @IsString()
   description?: string;
-
-  @IsOptional()
-  @IsEnum(['none', 'hide_from_all', 'hide_from_graphs'])
-  hide_type?: HideType;
 }
 
 export class DeedAnalyticsDto {
@@ -115,9 +106,6 @@ export class DeedAnalyticsDto {
 
   @OptionalInt()
   display_order_max?: number;
-
-  @OptionalEnum(['none', 'hide_from_all', 'hide_from_graphs'])
-  hide_type?: string;
 
   @OptionalDate()
   created_at_from?: string;

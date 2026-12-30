@@ -1,4 +1,5 @@
 import { VisitorService } from './visitors.service';
+import { SupportOnly } from '../auth/support-only.decorator';
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query } from '@nestjs/common';
 import { TrackVisitorsDto, VisitorAnalyticsDto, VisitorEmailsDto, VisitorMessagesDto } from './visitors.dto';
 
@@ -13,6 +14,7 @@ export class VisitorsController {
     return this.visitorService.trackVisitor(body);
   }
 
+  @SupportOnly()
   @Get('analytics')
   @HttpCode(HttpStatus.OK)
   visitorAnalytics(@Query() query: VisitorAnalyticsDto) {

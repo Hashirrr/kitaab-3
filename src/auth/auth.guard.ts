@@ -1,6 +1,8 @@
 import { JwtService } from '@nestjs/jwt';
+import { Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { Logger } from '../logger/logger.service';
+import { SUPPORT_ONLY } from './support-only.decorator';
 import { AuthenticatedRequest, JwtAuthUser } from './auth.interface';
 import { Injectable, CanActivate, ExecutionContext, HttpException, HttpStatus } from '@nestjs/common';
 
@@ -24,7 +26,9 @@ export class JwtAuthGuard implements CanActivate {
     '/auth/forgot-password',
     '/database/connection-check'
   ];
-  
+
+  private readonly reflector = new Reflector();
+
   constructor(
     private readonly loggerService: Logger,
     private readonly jwtService: JwtService,
@@ -67,8 +71,20 @@ export class JwtAuthGuard implements CanActivate {
       this.loggerService.error('Email not verified', HttpStatus.FORBIDDEN);
       throw new HttpException('Email not verified', HttpStatus.FORBIDDEN);
     }
+    if (this.reflector.get<boolean>(SUPPORT_ONLY, context.getHandler()) && !this.isSupportAccount(payload.email)) {
+      this.loggerService.error('Forbidden', HttpStatus.FORBIDDEN);
+      throw new HttpException('Forbidden', HttpStatus.FORBIDDEN);
+    }
 
     request.user = payload;
     return true;
+  }
+
+  // helper functions
+
+  private isSupportAccount(email?: string): boolean {
+    this.loggerService.log('isSupportAccount {helper}');
+    const support_email = this.configService.get<string>('SUPPORT_AGENT_EMAIL')?.trim().toLowerCase();
+    return !!support_email && email?.trim().toLowerCase() === support_email;
   }
 }

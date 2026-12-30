@@ -73,16 +73,15 @@ describe('Analytics filters (e2e)', () => {
     expect(postgresQueryMock.mock.calls[0][1]).toEqual([9, 'male', false]);
   });
 
-  it('deeds deeds_table: filters by hide_type and display_order range', async () => {
+  it('deeds deeds_table: filters by display_order range', async () => {
     await request(app.getHttpServer())
       .get('/deeds/analytics')
-      .query({ type: 'deeds_table', hide_type: 'hide_from_all', display_order_min: 1, display_order_max: 5 })
+      .query({ type: 'deeds_table', display_order_min: 1, display_order_max: 5 })
       .expect(200);
     const [sql, params] = postgresQueryMock.mock.calls[0];
     expect(sql).toMatch(/WHERE .*display_order >= \$\d/);
     expect(sql).toMatch(/display_order <= \$\d/);
-    expect(sql).toMatch(/hide_type = \$\d/);
-    expect([...params].sort()).toEqual([1, 5, 'hide_from_all', 20, 0].sort());
+    expect([...params].sort()).toEqual([1, 5, 20, 0].sort());
   });
 
   it('deeds category: filters by category_type', async () => {

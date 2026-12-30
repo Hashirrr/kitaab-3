@@ -49,6 +49,7 @@ describe('VisitorsController (e2e) - POST /visitors/email', () => {
     const createdAt = new Date('2026-01-01T00:00:00.000Z');
     postgresQueryMock.mockResolvedValue([
       {
+        is_new: true,
         timezone: 'Asia/Karachi',
         created_at: createdAt,
       },
@@ -71,6 +72,26 @@ describe('VisitorsController (e2e) - POST /visitors/email', () => {
       timezone: 'Asia/Karachi',
       created_at: createdAt,
     });
+  });
+
+  it('POST /visitors/email -> 204 without a second confirmation when the address is already on the list', async () => {
+    postgresQueryMock.mockResolvedValue([
+      {
+        is_new: false,
+        timezone: 'Asia/Karachi',
+        created_at: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    ]);
+
+    await request(app.getHttpServer())
+      .post('/visitors/email')
+      .send({
+        anonymous_id: 'anon_123',
+        email: 'muhammad@example.com',
+      })
+      .expect(204);
+
+    expect(sendVisitorEmailCopyMock).not.toHaveBeenCalled();
   });
 
   it('POST /visitors/email -> 404 when visitor not found', async () => {

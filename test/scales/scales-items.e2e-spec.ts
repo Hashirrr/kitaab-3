@@ -193,7 +193,7 @@ describe('ScalesController (e2e) - POST /scales/:deed_item_id/items', () => {
         items: [
           {
             ...validPayload.items[0],
-            hide_type: 'none',
+            unknown_field: 'x',
           },
         ],
       })

@@ -3,6 +3,7 @@ export type VisitorAnalyticsType = 'summary' | 'users_association' | 'messages_a
 export interface VisitorEmailsQueryInterface {
   id: number;
   email: string;
+  is_new: boolean;
   created_at: Date;
   timezone: string;
   visitor_id: number;

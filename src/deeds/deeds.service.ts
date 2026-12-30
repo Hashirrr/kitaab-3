@@ -13,7 +13,6 @@ export class DeedsService {
 
   private readonly deedItemColumns = {
     deed_id: 'di.deed_id',
-    hide_type: 'di.hide_type',
     created_at: 'di.created_at',
     deed_item_id: 'di.deed_item_id',
     display_order: 'di.display_order',
@@ -37,7 +36,6 @@ export class DeedsService {
 
   private readonly parentDeedItemColumns = {
     deed_id: 'parent.deed_id',
-    hide_type: 'parent.hide_type',
     created_at: 'parent.created_at',
     category_type: 'pd.category_type',
     deed_item_id: 'parent.deed_item_id',
@@ -206,7 +204,7 @@ export class DeedsService {
       }
       const deed_id = await this.getUserDeedId(this.postgresService, user_id, category as DeedCategoryType);
       const rows = await this.postgresService.query<DeedItemResult>(`
-        SELECT di.deed_item_id, di.deed_id, di.parent_deed_item_id, di.name, di.description, di.display_order, di.hide_type, di.created_at, di.type, lr.last_recorded_at
+        SELECT di.deed_item_id, di.deed_id, di.parent_deed_item_id, di.name, di.description, di.display_order, di.created_at, di.type, lr.last_recorded_at
         FROM deed_items di
         LEFT JOIN LATERAL (
           SELECT r.created_at AS last_recorded_at
@@ -281,7 +279,7 @@ export class DeedsService {
   async updateDeedItem(category: string, deed_item_id: number, payload: UpdateDeedItemDto, req: AuthenticatedRequest): Promise<void> {
     try {
       this.loggerService.log('updateDeedItem {controller}');
-      const { name, description, hide_type } = payload;
+      const { name, description } = payload;
       const { sub: user_id, type: token_type } = req.user;
       if (token_type !== 'access') {
         this.loggerService.error('Invalid token type', HttpStatus.UNAUTHORIZED);
@@ -291,7 +289,7 @@ export class DeedsService {
         this.loggerService.error('Invalid deed category', HttpStatus.BAD_REQUEST);
         throw new HttpException('Invalid deed category', HttpStatus.BAD_REQUEST);
       }
-      if (name === undefined && description === undefined && hide_type === undefined) {
+      if (name === undefined && description === undefined) {
         this.loggerService.error('Nothing to update', HttpStatus.BAD_REQUEST);
         throw new HttpException('Nothing to update', HttpStatus.BAD_REQUEST);
       }
@@ -307,10 +305,6 @@ export class DeedsService {
         if (description !== undefined) {
           updates.push(`description = $${index++}`);
           params.push(description);
-        }
-        if (hide_type !== undefined) {
-          updates.push(`hide_type = $${index++}`);
-          params.push(hide_type);
         }
         params.push(deed_item_id);
         params.push(deed_id);
@@ -458,7 +452,7 @@ export class DeedsService {
         }
         const filter = this.buildFilter(query, this.parentDeedItemColumns, 2);
         const rows = await this.postgresService.query<DeedTableRow>(`
-          SELECT parent.deed_item_id, parent.deed_id, pd.category_type, parent.parent_deed_item_id, parent.display_order, parent.hide_type, parent.created_at
+          SELECT parent.deed_item_id, parent.deed_id, pd.category_type, parent.parent_deed_item_id, parent.display_order, parent.created_at
           FROM deed_items child
           JOIN deed_items parent ON parent.deed_item_id = child.parent_deed_item_id
           JOIN deeds pd ON pd.deed_id = parent.deed_id
@@ -534,14 +528,13 @@ export class DeedsService {
       throw new HttpException('Nested children must not include parent_deed_item_id', HttpStatus.BAD_REQUEST);
     }
 
-    const { name, description, display_order, hide_type } = payload;
+    const { name, description, display_order } = payload;
     const current_index = flat.length;
     flat.push({
       parent_index,
       name,
       description: description ?? null,
       display_order: display_order ?? 0,
-      hide_type: hide_type ?? 'none',
     });
 
     for (const child of payload.children ?? []) {
@@ -585,12 +578,11 @@ export class DeedsService {
         const name_param = next_param(root.name);
         const description_param = next_param(root.description);
         const display_order_param = next_param(root.display_order);
-        const hide_type_param = next_param(root.hide_type);
 
         ctes.push(`
           ${level_cte} AS (
-            INSERT INTO deed_items (deed_id, parent_deed_item_id, name, description, display_order, hide_type)
-            VALUES ($1, ${parent_param}, ${name_param}, ${description_param}, ${display_order_param}, ${hide_type_param}::hide_type_enum)
+            INSERT INTO deed_items (deed_id, parent_deed_item_id, name, description, display_order)
+            VALUES ($1, ${parent_param}, ${name_param}, ${description_param}, ${display_order_param})
             RETURNING deed_item_id
           ),
           ${map_cte} AS (
@@ -605,27 +597,24 @@ export class DeedsService {
       const names_param = next_param(level.map((node) => node.name));
       const descriptions_param = next_param(level.map((node) => node.description));
       const display_orders_param = next_param(level.map((node) => node.display_order));
-      const hide_types_param = next_param(level.map((node) => node.hide_type));
       const node_indices_param = next_param(level.map((node) => node.index));
       const parent_map_cte = `level_${depth - 1}_map`;
 
       ctes.push(`
         ${level_cte} AS (
-          INSERT INTO deed_items (deed_id, parent_deed_item_id, name, description, display_order, hide_type)
+          INSERT INTO deed_items (deed_id, parent_deed_item_id, name, description, display_order)
           SELECT
             $1,
             parents.deed_item_id,
             rows.name,
             rows.description,
-            rows.display_order,
-            rows.hide_type::hide_type_enum
+            rows.display_order
           FROM unnest(
             ${parent_indices_param}::int[],
             ${names_param}::text[],
             ${descriptions_param}::text[],
-            ${display_orders_param}::int[],
-            ${hide_types_param}::text[]
-          ) AS rows(parent_index, name, description, display_order, hide_type)
+            ${display_orders_param}::int[]
+          ) AS rows(parent_index, name, description, display_order)
           INNER JOIN ${parent_map_cte} parents ON parents.node_index = rows.parent_index
           RETURNING deed_item_id
         ),

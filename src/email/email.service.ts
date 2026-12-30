@@ -17,13 +17,14 @@ export class EmailService {
     this.resend = new Resend(this.configService.get<string>('RESEND_API_KEY'));
   }
 
-  private async sendEmail(to: string, subject: string, html: string): Promise<void> {
+  private async sendEmail(to: string, subject: string, html: string, headers?: Record<string, string>): Promise<void> {
     this.loggerService.log('sendEmail {helper}');
     const { data, error } = await this.resend.emails.send({
       from: `${this.configService.get<string>('EMAIL_NAME')} <${this.configService.get<string>('EMAIL_USER')}>`,
       to: [to],
       subject,
-      html
+      html,
+      headers
     });
     if (error) {
       const { message, statusCode } = error;
@@ -128,8 +129,10 @@ export class EmailService {
       .replaceAll('{{timezone}}', timezone);
     await this.sendEmail(
       body.email,
-      'We’ve received your message',
-      html
+      'You are on the Kitaab news list',
+      html,
+      // Mail apps show their own unsubscribe button for this. It writes to the same address as the link in the email.
+      { 'List-Unsubscribe': '<mailto:support@kitaab.me?subject=Unsubscribe>' }
     );
   }
 

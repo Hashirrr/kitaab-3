@@ -1,6 +1,7 @@
 import { MeResult } from './users.interface';
 import { UsersService } from './users.service';
 import { UserAnalyticsDto } from './users.dto';
+import { SupportOnly } from '../auth/support-only.decorator';
 import type { AuthenticatedRequest } from '../auth/auth.interface';
 import { Controller, Get, HttpCode, HttpStatus, Query, Req } from '@nestjs/common';
 
@@ -15,6 +16,7 @@ export class UsersController {
     return this.usersService.getMe(req);
   }
 
+  @SupportOnly()
   @Get('analytics')
   @HttpCode(HttpStatus.OK)
   userAnalytics(@Query() query: UserAnalyticsDto) {

@@ -31,7 +31,6 @@ describe('DeedsController (e2e) - PATCH /deeds/:category/items/:deed_item_id', (
   const validPayload = {
     name: 'Updated prayer',
     description: 'Updated description',
-    hide_type: 'hide_from_graphs',
   };
 
   beforeEach(async () => {
@@ -182,13 +181,13 @@ describe('DeedsController (e2e) - PATCH /deeds/:category/items/:deed_item_id', (
     expect(postgresTransactionMock).not.toHaveBeenCalled();
   });
 
-  it('-> 400, not 500, when hide_type is invalid', async () => {
+  it('-> 400, not 500, when an unknown field is sent', async () => {
     jwtVerifyAsyncMock.mockResolvedValueOnce(accessTokenPayload);
 
     const response = await request(app.getHttpServer())
       .patch(`/deeds/hasanaat/items/${deedItemId}`)
       .set('Authorization', 'Bearer access-token')
-      .send({ hide_type: 'invalid_type' })
+      .send({ unknown_field: 'x' })
       .expect(400);
 
     expect(response.status).not.toBe(500);
@@ -261,8 +260,7 @@ describe('DeedsController (e2e) - PATCH /deeds/:category/items/:deed_item_id', (
     const [updateSql, updateParams] = postgresQueryMock.mock.calls[1];
     expect(updateSql).toContain('name = $1');
     expect(updateSql).toContain('description = $2');
-    expect(updateSql).toContain('hide_type = $3');
-    expect(updateParams).toEqual([validPayload.name, validPayload.description, validPayload.hide_type, deedItemId, 5]);
+    expect(updateParams).toEqual([validPayload.name, validPayload.description, deedItemId, 5]);
   });
 
   it('-> 204 updates deed item with partial fields (name only)', async () => {
@@ -283,7 +281,6 @@ describe('DeedsController (e2e) - PATCH /deeds/:category/items/:deed_item_id', (
     const [updateSql, updateParams] = postgresQueryMock.mock.calls[1];
     expect(updateSql).toContain('name = $1');
     expect(updateSql).not.toContain('description =');
-    expect(updateSql).not.toContain('hide_type =');
     expect(updateParams).toEqual(['Only Name', deedItemId, 5]);
   });
 });

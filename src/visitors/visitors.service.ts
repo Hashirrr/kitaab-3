@@ -184,7 +184,7 @@ export class VisitorService {
           ON CONFLICT (email)
           DO UPDATE SET
             visitor_id = EXCLUDED.visitor_id
-          RETURNING *
+          RETURNING *, (xmax = 0) AS is_new
         )
         SELECT i.*, v.timezone
         FROM inserted i
@@ -194,9 +194,12 @@ export class VisitorService {
         this.loggerService.error('Visitor not found', HttpStatus.NOT_FOUND);
         throw new HttpException('Visitor not found', HttpStatus.NOT_FOUND);
       }
-      const { timezone, created_at } = rows[0];
-      this.emailService.sendVisitorEmailCopy({ email, timezone, created_at })
-        .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
+      const { timezone, created_at, is_new } = rows[0];
+      // One confirmation per address, so nobody can fill an inbox by sending the same address again and again.
+      if (is_new) {
+        this.emailService.sendVisitorEmailCopy({ email, timezone, created_at })
+          .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
+      }
       this.redisService.incrementBy('report:emails', 1)
         .catch((error) => this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR));
     } catch (error) {
