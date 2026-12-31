@@ -136,16 +136,15 @@ export class SupportService {
     }
   }
 
-  // Public: the token from the support push is the only proof. Each device has its own, and each works once, within 24 hours;
-  // the claim and the saved message happen together so a failed save does not use it up. Answering also clears the notification.
+  // Public: the token from the support push is the only proof. Each device has its own. It can send any number of
+  // replies for 24 hours, or until the next reply from support replaces it. Answering also clears the notification.
   async quickReply({ token, message }: QuickReplyDto): Promise<SupportMessageResult> {
     try {
       this.loggerService.log('quickReply {controller}');
       const { user_id, row } = await this.postgresService.transaction(async (client) => {
         const claimed = await client.query<{ user_id: string }>(`
           UPDATE user_notifications un
-          SET action_token_hashes = array_remove(un.action_token_hashes, $1::text),
-              is_dismissed = TRUE,
+          SET is_dismissed = TRUE,
               read_at = COALESCE(un.read_at, NOW())
           FROM notifications m
           WHERE m.id = un.notification_id
@@ -155,8 +154,8 @@ export class SupportService {
           RETURNING un.user_id
         `, [createHash('sha256').update(token).digest('hex')]);
         if (!claimed.length) {
-          this.loggerService.error('This reply link has expired or was already used', HttpStatus.GONE);
-          throw new HttpException('This reply link has expired or was already used', HttpStatus.GONE);
+          this.loggerService.error('This reply link has expired', HttpStatus.GONE);
+          throw new HttpException('This reply link has expired', HttpStatus.GONE);
         }
         const inserted = await client.query<SupportMessageRowInterface>(`
           INSERT INTO support_messages (user_id, sender_type, message)
