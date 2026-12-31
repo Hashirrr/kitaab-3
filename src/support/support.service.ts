@@ -137,7 +137,7 @@ export class SupportService {
   }
 
   // Public: the token from the support push is the only proof. Each device has its own, and each works once, within 24 hours;
-  // the claim and the saved message happen together so a failed save does not use it up. Answering also clears the user's other support notifications.
+  // the claim and the saved message happen together so a failed save does not use it up. Answering also clears the notification.
   async quickReply({ token, message }: QuickReplyDto): Promise<SupportMessageResult> {
     try {
       this.loggerService.log('quickReply {controller}');
@@ -165,7 +165,6 @@ export class SupportService {
         `, [claimed[0].user_id, message]);
         return { user_id: Number(claimed[0].user_id), row: inserted[0] };
       });
-      await this.notificationsService.clearSupportMessages(user_id);
       return this.publishMessage(user_id, row);
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
