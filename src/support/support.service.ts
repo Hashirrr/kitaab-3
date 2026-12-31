@@ -128,7 +128,7 @@ export class SupportService {
         this.loggerService.error('User not found', HttpStatus.NOT_FOUND);
         throw new HttpException('User not found', HttpStatus.NOT_FOUND);
       }
-      await this.notificationsService.notifySupportReply(user_id, String(rows[0].support_message_id), body.message, req);
+      await this.notificationsService.notifySupportReply(user_id, body.message, req);
       return this.publishMessage(user_id, rows[0]);
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);

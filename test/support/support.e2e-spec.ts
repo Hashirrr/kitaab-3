@@ -172,7 +172,7 @@ describe('SupportController (e2e)', () => {
       expect(query.mock.calls[0][1]).toEqual([7, 'on it']);
       expect(publishMock).toHaveBeenCalledWith('reply', expect.objectContaining({ text: 'on it' }));
       expect(channelsGetMock).toHaveBeenCalledWith('support:chat:7');
-      expect(notificationsMock.notifySupportReply).toHaveBeenCalledWith(7, '5', 'on it', expect.anything());
+      expect(notificationsMock.notifySupportReply).toHaveBeenCalledWith(7, 'on it', expect.anything());
     });
 
     it('-> reply to an unknown user is 404', async () => {

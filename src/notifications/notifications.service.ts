@@ -16,8 +16,8 @@ const DEFAULT_REMINDER_URL = '/records';
 const SUPPORT_URL = '/support';
 const SUPPORT_TITLE = 'New message from Support';
 const SUPPORT_PREVIEW_LENGTH = 120;
-// The newest ones, over all of a user's devices.
-const SUPPORT_TOKENS_KEPT = 50;
+// How many unread replies one push lists, newest last. A push may not be larger than about 4 KB.
+const SUPPORT_PUSH_LINES = 5;
 const SUPPORT_TEXT_ACTION = 'reply';
 const SUPPORT_PRESET_ACTION = 'thanks';
 const SUPPORT_PRESET_TITLE = 'Thanks';
@@ -249,19 +249,19 @@ export class NotificationsService {
 
   // service functions
 
-  // Called when support replies. Every reply is its own push, but the list and the database keep one notification per user:
-  // a new reply refreshes it (newer text, unread again). The count goes up while it is open and starts again at 1 once it
-  // was cleared. Never throws, because the reply itself is already saved.
-  async notifySupportReply(user_id: number, message_id: string, text: string, req: AuthenticatedRequest): Promise<void> {
+  // Called when support replies. Each user has one support notification: a new reply refreshes it (newer text, unread
+  // again). The push is one too, and lists the unread replies line by line. The count goes up while it is open and starts
+  // again at 1 once it was cleared. Never throws, because the reply itself is already saved.
+  async notifySupportReply(user_id: number, text: string, req: AuthenticatedRequest): Promise<void> {
     try {
       this.loggerService.log('notifySupportReply {service}');
-      const preview = text.length > SUPPORT_PREVIEW_LENGTH ? `${text.slice(0, SUPPORT_PREVIEW_LENGTH).trimEnd()}…` : text;
-      // Each device gets its own token for this reply, so one device using its token never blocks another. The
-      // tokens of the last day are kept too, so the buttons on earlier pushes still work. Only the hashes are saved.
+      const preview = this.supportPreview(text);
+      // Each device gets its own token for this reply, so one device using its token never blocks another. A new reply
+      // replaces them all, as its push replaces the one before. Only the hashes are saved.
       const devices = await this.pushService.getDeviceIds(user_id);
       const tokens = new Map(devices.map((id) => [id, randomBytes(24).toString('base64url')]));
       const token_hashes = [...tokens.values()].map((token) => this.hashToken(token));
-      await this.postgresService.query(`
+      const saved = await this.postgresService.query<{ unread_count: number }>(`
         WITH message AS (
           INSERT INTO notifications AS m (type, key, title, description, data)
           VALUES ('unread_support_message', $2, $3, $4, $5::jsonb)
@@ -275,28 +275,37 @@ export class NotificationsService {
                   AND un.user_id = $1
                   AND un.is_dismissed = FALSE
               ), 1))
-          RETURNING m.id
+          RETURNING m.id, m.data
         )
-        INSERT INTO user_notifications AS un (user_id, notification_id, action_token_hashes)
+        INSERT INTO user_notifications (user_id, notification_id, action_token_hashes)
         SELECT $1, id, $6::text[]
         FROM message
         ON CONFLICT (user_id, notification_id) DO UPDATE
         SET read_at = NULL,
             is_dismissed = FALSE,
             created_at = NOW(),
-            action_token_hashes = CASE
-              WHEN un.created_at > NOW() - INTERVAL '24 hours' THEN (EXCLUDED.action_token_hashes || un.action_token_hashes)[1:$7::int]
-              ELSE EXCLUDED.action_token_hashes
-            END
-      `, [user_id, `support-${user_id}`, SUPPORT_TITLE, preview, JSON.stringify({ url: SUPPORT_URL, unread_count: 1 }), token_hashes, SUPPORT_TOKENS_KEPT]);
+            action_token_hashes = EXCLUDED.action_token_hashes
+        RETURNING (SELECT (data ->> 'unread_count')::int FROM message) AS unread_count
+      `, [user_id, `support-${user_id}`, SUPPORT_TITLE, preview, JSON.stringify({ url: SUPPORT_URL, unread_count: 1 }), token_hashes]);
+      const unread_count = saved[0]?.unread_count ?? 1;
+      const unread = unread_count > 1 ? await this.postgresService.query<{ message: string }>(`
+        SELECT message
+        FROM support_messages
+        WHERE user_id = $1
+          AND sender_type = TRUE
+        ORDER BY created_at DESC, support_message_id DESC
+        LIMIT $2
+      `, [user_id, Math.min(unread_count, SUPPORT_PUSH_LINES)]) : [];
+      const push_title = unread_count > 1 ? `${unread_count} new messages from Support` : SUPPORT_TITLE;
+      const push_body = unread.length ? unread.reverse().map((row) => this.supportPreview(row.message.replace(/\s+/g, ' '))).join('\n') : preview;
       // Without a known address for this backend there are no buttons, and a tap still opens the chat.
       const api = this.apiBaseUrl(req);
       await this.pushService.sendToDevices(user_id, (device_id) => ({
-        title: SUPPORT_TITLE,
-        body: preview,
+        title: push_title,
+        body: push_body,
         url: SUPPORT_URL,
-        // One tag per reply, so a new push never replaces an earlier one.
-        tag: `support-message-${message_id}`,
+        // The same tag every time, so a new push takes the place of the one before.
+        tag: 'support-message',
         ...(api && tokens.has(device_id) && {
           actions: [
             { action: SUPPORT_TEXT_ACTION, title: 'Reply', type: 'text' as const, placeholder: 'Type a reply…', url: `${SUPPORT_URL}?reply=1` },
@@ -439,6 +448,11 @@ export class NotificationsService {
     this.loggerService.log('getAllUserIds {helper}');
     const rows = await this.postgresService.query<{ id: string }>('SELECT id FROM users');
     return rows.map((row) => Number(row.id));
+  }
+
+  private supportPreview(text: string): string {
+    this.loggerService.log('supportPreview {helper}');
+    return text.length > SUPPORT_PREVIEW_LENGTH ? `${text.slice(0, SUPPORT_PREVIEW_LENGTH).trimEnd()}…` : text;
   }
 
   private hashToken(token: string): string {
