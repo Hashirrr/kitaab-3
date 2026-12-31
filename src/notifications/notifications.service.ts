@@ -247,50 +247,45 @@ export class NotificationsService {
 
   // service functions
 
-  // Called when support replies. Each user has one support notification: a new reply refreshes it (newer text, unread
-  // again) instead of adding another card. The count goes up while it is open and starts again at 1 once it was cleared.
-  // Never throws, because the reply itself is already saved.
-  async notifySupportReply(user_id: number, text: string, req: AuthenticatedRequest): Promise<void> {
+  // Called when support replies. Every reply is its own notification, in the list and as a push. Ones the user has seen are
+  // deleted once their push buttons have expired, so they never pile up. Never throws, because the reply itself is
+  // already saved.
+  async notifySupportReply(user_id: number, message_id: string, text: string, req: AuthenticatedRequest): Promise<void> {
     try {
       this.loggerService.log('notifySupportReply {service}');
       const preview = text.length > SUPPORT_PREVIEW_LENGTH ? `${text.slice(0, SUPPORT_PREVIEW_LENGTH).trimEnd()}…` : text;
-      // Each device gets its own token for this reply, so one device using its token never blocks another. A new reply
-      // replaces them all, so only the newest push can answer. Only the hashes are saved.
+      // Each device gets its own token for this reply, so one device using its token never blocks another. Only
+      // the hashes are saved.
       const devices = await this.pushService.getDeviceIds(user_id);
       const tokens = new Map(devices.map((id) => [id, randomBytes(24).toString('base64url')]));
       const token_hashes = [...tokens.values()].map((token) => this.hashToken(token));
       await this.postgresService.query(`
         WITH message AS (
-          INSERT INTO notifications AS m (type, key, title, description, data)
+          INSERT INTO notifications (type, key, title, description, data)
           VALUES ('unread_support_message', $2, $3, $4, $5::jsonb)
-          ON CONFLICT (type, key) DO UPDATE
-          SET title = EXCLUDED.title,
-              description = EXCLUDED.description,
-              data = EXCLUDED.data || jsonb_build_object('unread_count', COALESCE((
-                SELECT COALESCE((m.data ->> 'unread_count')::int, 1) + 1
-                FROM user_notifications un
-                WHERE un.notification_id = m.id
-                  AND un.user_id = $1
-                  AND un.is_dismissed = FALSE
-              ), 1))
-          RETURNING m.id
+          RETURNING id
         )
         INSERT INTO user_notifications (user_id, notification_id, action_token_hashes)
         SELECT $1, id, $6::text[]
         FROM message
-        ON CONFLICT (user_id, notification_id) DO UPDATE
-        SET read_at = NULL,
-            is_dismissed = FALSE,
-            created_at = NOW(),
-            action_token_hashes = EXCLUDED.action_token_hashes
-      `, [user_id, `support-${user_id}`, SUPPORT_TITLE, preview, JSON.stringify({ url: SUPPORT_URL, unread_count: 1 }), token_hashes]);
+      `, [user_id, `support-message-${message_id}`, SUPPORT_TITLE, preview, JSON.stringify({ url: SUPPORT_URL }), token_hashes]);
+      await this.postgresService.query(`
+        DELETE FROM notifications m
+        USING user_notifications un
+        WHERE un.notification_id = m.id
+          AND un.user_id = $1
+          AND un.is_dismissed = TRUE
+          AND un.created_at < NOW() - INTERVAL '24 hours'
+          AND m.type = 'unread_support_message'
+      `, [user_id]);
       // Without a known address for this backend there are no buttons, and a tap still opens the chat.
       const api = this.apiBaseUrl(req);
       await this.pushService.sendToDevices(user_id, (device_id) => ({
         title: SUPPORT_TITLE,
         body: preview,
         url: SUPPORT_URL,
-        tag: 'support-message',
+        // One tag per reply, so a new push never replaces an earlier one.
+        tag: `support-message-${message_id}`,
         ...(api && tokens.has(device_id) && {
           actions: [
             { action: SUPPORT_TEXT_ACTION, title: 'Reply', type: 'text' as const, placeholder: 'Type a reply…', url: `${SUPPORT_URL}?reply=1` },
@@ -309,7 +304,7 @@ export class NotificationsService {
     }
   }
 
-  // Called when the user opens the chat or sees a reply arrive live. The row is kept, only hidden.
+  // Called when the user opens the chat or sees a reply arrive live. The rows are hidden here and deleted later.
   async clearSupportMessages(user_id: number): Promise<void> {
     try {
       this.loggerService.log('clearSupportMessages {service}');
