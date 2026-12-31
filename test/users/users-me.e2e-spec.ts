@@ -27,6 +27,7 @@ describe('UsersController (e2e) - GET /users/me', () => {
     key_salt: 'key-salt',
     key_iv: 'key-iv',
     encrypted_master_key: 'encrypted-master-key',
+    two_factor_enabled: true,
     created_at: new Date('2026-01-01T00:00:00.000Z'),
   };
 
@@ -207,13 +208,14 @@ describe('UsersController (e2e) - GET /users/me', () => {
           key_salt: userRow.key_salt,
           key_iv: userRow.key_iv,
           encrypted_master_key: userRow.encrypted_master_key,
+          two_factor_enabled: true,
           created_at: userRow.created_at.toISOString(),
         });
       });
 
     expect(postgresQueryMock).toHaveBeenCalledTimes(1);
     const selectCall = postgresQueryMock.mock.calls[0];
-    expect(selectCall[0]).toMatch(/SELECT[\s\S]*FROM users WHERE id = \$1/);
+    expect(selectCall[0]).toMatch(/SELECT[\s\S]*two_factor_enabled[\s\S]*FROM users WHERE id = \$1/);
     expect(selectCall[1]).toEqual([1]);
   });
 });

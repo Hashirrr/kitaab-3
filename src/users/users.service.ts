@@ -45,15 +45,15 @@ export class UsersService {
         throw new HttpException('Invalid token type', HttpStatus.UNAUTHORIZED);
       }
       const rows = await this.postgresService.query<MeQueryInterface>(`
-        SELECT id, email, full_name, gender, dob, key_salt, key_iv, encrypted_master_key, created_at
+        SELECT id, email, full_name, gender, dob, key_salt, key_iv, encrypted_master_key, two_factor_enabled, created_at
         FROM users WHERE id = $1
       `, [user_id]);
       if (!rows?.length) {
         this.loggerService.error('User not found', HttpStatus.NOT_FOUND);
         throw new HttpException('User not found', HttpStatus.NOT_FOUND);
       }
-      const { id, email, full_name, gender, dob, key_salt, key_iv, encrypted_master_key, created_at } = rows[0];
-      return { id, email, full_name, gender, dob, key_salt, key_iv, encrypted_master_key, created_at };
+      const { id, email, full_name, gender, dob, key_salt, key_iv, encrypted_master_key, two_factor_enabled, created_at } = rows[0];
+      return { id, email, full_name, gender, dob, key_salt, key_iv, encrypted_master_key, two_factor_enabled, created_at };
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
       throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);

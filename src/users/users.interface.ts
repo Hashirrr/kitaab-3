@@ -9,6 +9,7 @@ export interface MeResult {
   key_salt: string;
   created_at: Date;
   full_name: string;
+  two_factor_enabled: boolean;
   encrypted_master_key: string;
 }
 
@@ -21,6 +22,7 @@ export interface MeQueryInterface {
   key_salt: string;
   created_at: Date;
   full_name: string;
+  two_factor_enabled: boolean;
   encrypted_master_key: string;
 }
 
