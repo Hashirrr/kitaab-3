@@ -109,7 +109,7 @@ export const NOTIFICATION_TYPES = ['deed_recommendation', 'daily_reminder'] as c
 export type CreatableNotificationType = typeof NOTIFICATION_TYPES[number];
 
 export class DailyReminderDataDto {
-  // One reminder per user per key. Left out, it is daily-reminder-<today>, so one per day.
+  // One reminder per user per key per day (UTC). Left out, it is daily-reminder.
   @IsString()
   @IsOptional()
   @IsNotEmpty()

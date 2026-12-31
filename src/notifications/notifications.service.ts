@@ -11,7 +11,7 @@ import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
 import { SameAsYesterdayResult, CreateNotificationResult, CreateRecommendationsResult, NotificationResult, NotificationRowInterface, NotificationType, UnreadCountResult } from './notifications.interface';
 
 const LIST_LIMIT = 100;
-const REMINDER_KEEP_DAYS = 3;
+const REMINDER_KEY = 'daily-reminder';
 const DEFAULT_REMINDER_URL = '/records';
 const SUPPORT_URL = '/support';
 const SUPPORT_TITLE = 'New message from Support';
@@ -120,7 +120,7 @@ export class NotificationsService {
       }
       const notification_title = title || this.recommendationTitle(data);
       const notification_description = description || this.recommendationDescription(data);
-      const created = await this.saveForUsers('deed_recommendation', data.key, notification_title, notification_description, data, user_ids);
+      const created = await this.saveForUsers('deed_recommendation', data.key, notification_title, notification_description, data, [...new Set(user_ids)]);
       await this.pushService.sendToUsers(created, {
         title: notification_title,
         body: notification_description,
@@ -166,9 +166,7 @@ export class NotificationsService {
       this.loggerService.log('sendDailyReminder {controller}');
       this.assertCronSecret(req);
       const reminder = await this.validatedData(DailyReminderDataDto, {});
-      const result = await this.createDailyReminders(await this.getAllUserIds(), undefined, undefined, reminder, req);
-      await this.deleteOldReminders();
-      return result;
+      return await this.createDailyReminders(await this.getAllUserIds(), undefined, undefined, reminder, req);
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
       throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -189,14 +187,13 @@ export class NotificationsService {
       const copied = await this.postgresService.transaction(async (client) => {
         const claimed = await client.query<{ user_id: string }>(`
           UPDATE user_notifications un
-          SET action_used_at = NOW(),
+          SET action_token_hashes = array_remove(un.action_token_hashes, $1::text),
               is_dismissed = TRUE,
               read_at = COALESCE(un.read_at, NOW())
           FROM notifications m
           WHERE m.id = un.notification_id
             AND m.type = 'daily_reminder'
             AND un.action_token_hashes @> ARRAY[$1::text]
-            AND un.action_used_at IS NULL
             AND un.created_at > NOW() - INTERVAL '24 hours'
           RETURNING un.user_id
         `, [this.hashToken(token)]);
@@ -333,8 +330,9 @@ export class NotificationsService {
 
   // helper functions
 
-  // Saves the message once and links it to each user, then returns the users who are new to it. The same type and key
-  // never reach a user twice; sending it again with other wording updates the text for everyone who has it.
+  // Saves the message once and links it to each user, then returns the users it was sent to. The same type and key never
+  // reach a user twice, except a daily reminder: that one row is used every day, so a new day (UTC) makes it fresh and
+  // unread again. Sending with other wording updates the text for everyone who has it. user_ids must not repeat.
   private async saveForUsers(type: NotificationType, key: string, title: string, description: string, data: object, user_ids: number[], token_hashes?: string[]): Promise<number[]> {
     this.loggerService.log('saveForUsers {helper}');
     const rows = await this.postgresService.query<{ user_id: string }>(`
@@ -352,25 +350,16 @@ export class NotificationsService {
       FROM unnest($6::bigint[], $7::text[]) AS t(user_id, hash)
       INNER JOIN users u ON u.id = t.user_id
       CROSS JOIN message
-      ON CONFLICT (user_id, notification_id) DO NOTHING
+      ON CONFLICT (user_id, notification_id) DO UPDATE
+      SET read_at = NULL,
+          is_dismissed = FALSE,
+          created_at = NOW(),
+          action_token_hashes = EXCLUDED.action_token_hashes
+      WHERE $1 = 'daily_reminder'
+        AND user_notifications.created_at < date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
       RETURNING user_id
     `, [type, key, title, description, JSON.stringify(data), user_ids, token_hashes ?? []]);
     return rows.map((row) => Number(row.user_id));
-  }
-
-  // Reminders are only listed for 24 hours. Deleting the message removes every user's row with it. Never throws,
-  // because the reminder itself is already sent.
-  private async deleteOldReminders(): Promise<void> {
-    try {
-      this.loggerService.log('deleteOldReminders {helper}');
-      await this.postgresService.query(`
-        DELETE FROM notifications
-        WHERE type = 'daily_reminder'
-          AND created_at < NOW() - make_interval(days => $1)
-      `, [REMINDER_KEEP_DAYS]);
-    } catch (error) {
-      this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
-    }
   }
 
   private async updateOwned(notification_id: number, user_id: number, assignment: string): Promise<void> {
@@ -412,7 +401,7 @@ export class NotificationsService {
   private async createDailyReminders(user_ids: number[], title: string | undefined, description: string | undefined, given: DailyReminderDataDto, req: AuthenticatedRequest): Promise<CreateNotificationResult> {
     this.loggerService.log('createDailyReminders {helper}');
     const data: DailyReminderDataDto = {
-      key: given.key ?? `daily-reminder-${new Date().toISOString().slice(0, 10)}`,
+      key: given.key ?? REMINDER_KEY,
       url: given.url ?? DEFAULT_REMINDER_URL
     };
     const notification_title = title || "Time to record today's deeds";

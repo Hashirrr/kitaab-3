@@ -20,7 +20,6 @@ CREATE TABLE user_notifications (
   read_at             TIMESTAMPTZ,
   is_dismissed        BOOLEAN NOT NULL DEFAULT FALSE,
   action_token_hashes TEXT[] NOT NULL DEFAULT '{}',
-  action_used_at      TIMESTAMPTZ,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (user_id, notification_id)
 );
