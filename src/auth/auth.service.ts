@@ -30,17 +30,9 @@ export class AuthService {
   async signup(payload: SignupDto): Promise<void> {
     try {
       this.loggerService.log('signup {controller}');
-      const { anonymous_id, full_name, email, password, gender, dob, recovery_key } = payload;
+      const { anonymous_id, full_name, email, password, gender, dob, key_salt, key_iv, encrypted_master_key, recovery_key_salt, recovery_key_iv, recovery_encrypted_master_key } = payload;
       const pepper = this.configService.get<string>('PASSWORD_PEPPER');
       const passwordHash = await hash(password + pepper, 12);
-      const vault = this.encryptionService.createVault({ password, recovery_secret: recovery_key });
-      const { master_key, record: { wrapped_by_password, wrapped_by_recovery, password_salt: key_salt, recovery_salt: recovery_key_salt } } = vault;
-      const password_split = this.encryptionService.splitPackedBlob(wrapped_by_password);
-      const recovery_split = this.encryptionService.splitPackedBlob(wrapped_by_recovery);
-      const { iv: key_iv, ciphertext: encrypted_master_key } = password_split;
-      const { iv: recovery_key_iv, ciphertext: recovery_encrypted_master_key } = recovery_split;
-      const full_name_encrypted = this.encryptionService.encryptField({ master_key, plaintext: full_name });
-      master_key.fill(0);
       const email_hmac = this.encryptionService.hmacEmail(email);
       const expires_in_minutes = Number(this.configService.get<string>('OTP_EXPIRES_IN_MINUTES'));
       const rows = await this.postgresService.query<signupInsertQueryInterface>(`
@@ -62,7 +54,7 @@ export class AuthService {
           DO NOTHING
         )
         SELECT id FROM inserted_user;
-      `, [ email_hmac, passwordHash, full_name_encrypted, gender, dob, key_salt, key_iv, encrypted_master_key, recovery_key_salt, recovery_key_iv, recovery_encrypted_master_key, anonymous_id ]);
+      `, [ email_hmac, passwordHash, full_name, gender, dob, key_salt, key_iv, encrypted_master_key, recovery_key_salt, recovery_key_iv, recovery_encrypted_master_key, anonymous_id ]);
       if (!rows?.length) {
         // The insert returns nothing both when the email is taken and when the visitor row is missing.
         const visitor_rows = await this.postgresService.query<{ visitor_exists: boolean }>(`
@@ -74,7 +66,7 @@ export class AuthService {
       }
       const otp = this.generateOtp();
       await this.storeOtpHash({ email_hmac, otp, expires_in_minutes });
-      await this.emailService.sendOtpVerificationEmail({ email, full_name, otp, expires_in_minutes });
+      await this.emailService.sendOtpVerificationEmail({ email, otp, expires_in_minutes });
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
       throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -165,7 +157,7 @@ export class AuthService {
   async resendLink(payload: ResendLinkDto): Promise<void> {
     try {
       this.loggerService.log('resendLink {controller}');
-      const { email, full_name } = payload;
+      const { email } = payload;
       const email_hmac = this.encryptionService.hmacEmail(email);
       const rows = await this.postgresService.query<resendLinkGetQueryInterface>(`
         SELECT email_verified FROM users WHERE email = $1
@@ -177,7 +169,7 @@ export class AuthService {
       const otp = this.generateOtp();
       const expires_in_minutes = Number(this.configService.get<string>('OTP_EXPIRES_IN_MINUTES'));
       await this.storeOtpHash({ email_hmac, otp, expires_in_minutes });
-      await this.emailService.sendOtpVerificationEmail({ otp, email, full_name, expires_in_minutes });
+      await this.emailService.sendOtpVerificationEmail({ otp, email, expires_in_minutes });
     } catch (error) {
       this.loggerService.error(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
       throw new HttpException(error.message, error.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
@@ -187,7 +179,7 @@ export class AuthService {
   async forgotPassword(payload: ForgotPasswordDto): Promise<void> {
     try {
       this.loggerService.log('forgotPassword {controller}');
-      const { email, full_name } = payload;
+      const { email } = payload;
       const email_hmac = this.encryptionService.hmacEmail(email);
       const rows = await this.postgresService.query<ForgotPasswordQueryInterface>(`
         SELECT id FROM users WHERE email = $1
@@ -204,7 +196,6 @@ export class AuthService {
       const expires_in_minutes = Math.max(1, Math.ceil(ttl_seconds / 60));
       await this.emailService.sendPasswordResetEmail({
         email,
-        full_name,
         expires_in_minutes,
         reset_link: `${base_url}?token=${encodeURIComponent(token)}`
       });

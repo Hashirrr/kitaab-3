@@ -89,7 +89,7 @@ describe('AuthController (e2e) - POST /auth/forgot-password', () => {
   it('-> 400 when email invalid', async () => {
     await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .send({ full_name: 'Muhammad', email: 'not-an-email' })
+      .send({ email: 'not-an-email' })
       .expect(400);
 
     expect(postgresQueryMock).not.toHaveBeenCalled();
@@ -98,7 +98,7 @@ describe('AuthController (e2e) - POST /auth/forgot-password', () => {
   it('-> 400 when payload contains forbidden extra fields', async () => {
     await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .send({ full_name: 'Muhammad', email: 'muhammad@example.com', admin: true })
+      .send({ email: 'muhammad@example.com', admin: true })
       .expect(400);
 
     expect(postgresQueryMock).not.toHaveBeenCalled();
@@ -109,7 +109,7 @@ describe('AuthController (e2e) - POST /auth/forgot-password', () => {
 
     await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .send({ full_name: 'Muhammad', email: 'missing@example.com' })
+      .send({ email: 'missing@example.com' })
       .expect(404);
 
     expect(redisSetMock).not.toHaveBeenCalled();
@@ -121,7 +121,7 @@ describe('AuthController (e2e) - POST /auth/forgot-password', () => {
 
     await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .send({ full_name: 'Muhammad', email: 'muhammad@example.com' })
+      .send({ email: 'muhammad@example.com' })
       .expect(404);
 
     expect(redisSetMock).not.toHaveBeenCalled();
@@ -132,7 +132,7 @@ describe('AuthController (e2e) - POST /auth/forgot-password', () => {
 
     await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .send({ full_name: 'Muhammad', email: 'muhammad@example.com' })
+      .send({ email: 'muhammad@example.com' })
       .expect(500);
 
     expect(redisSetMock).not.toHaveBeenCalled();
@@ -145,7 +145,7 @@ describe('AuthController (e2e) - POST /auth/forgot-password', () => {
 
     await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .send({ full_name: 'Muhammad', email: 'muhammad@example.com' })
+      .send({ email: 'muhammad@example.com' })
       .expect(500);
 
     expect(sendPasswordResetEmailMock).not.toHaveBeenCalled();
@@ -158,7 +158,7 @@ describe('AuthController (e2e) - POST /auth/forgot-password', () => {
 
     await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .send({ full_name: 'Muhammad', email: 'muhammad@example.com' })
+      .send({ email: 'muhammad@example.com' })
       .expect(500);
   });
 
@@ -169,7 +169,7 @@ describe('AuthController (e2e) - POST /auth/forgot-password', () => {
 
     await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .send({ full_name: 'Muhammad', email: 'muhammad@example.com' })
+      .send({ email: 'muhammad@example.com' })
       .expect(204)
       .expect('');
 
@@ -183,7 +183,6 @@ describe('AuthController (e2e) - POST /auth/forgot-password', () => {
     expect(sendPasswordResetEmailMock).toHaveBeenCalledWith(
       expect.objectContaining({
         email: 'muhammad@example.com',
-        full_name: 'Muhammad',
         reset_link: expect.stringMatching(/^\?token=[a-f0-9]{64}$/),
         expires_in_minutes: 60,
       }),
@@ -200,13 +199,12 @@ describe('AuthController (e2e) - POST /auth/forgot-password', () => {
 
     await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .send({ full_name: 'Hashir', email: 'hashir@example.com' })
+      .send({ email: 'hashir@example.com' })
       .expect(204);
 
     expect(sendPasswordResetEmailMock).toHaveBeenCalledWith(
       expect.objectContaining({
         email: 'hashir@example.com',
-        full_name: 'Hashir',
         reset_link: expect.stringMatching(
           /^https:\/\/app\.example\.com\/reset\?token=[a-f0-9]{64}$/,
         ),

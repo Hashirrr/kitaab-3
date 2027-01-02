@@ -24,7 +24,7 @@ describe('AuthController (e2e) - POST /auth/resend-link', () => {
   const sendOtpVerificationEmailMock = jest.fn();
   const hmacEmailMock = jest.fn();
 
-  const validPayload = { full_name: 'Muhammad Hashir', email: 'muhammad@example.com' };
+  const validPayload = { email: 'muhammad@example.com' };
 
   beforeEach(async () => {
     postgresQueryMock.mockReset();
@@ -98,7 +98,7 @@ describe('AuthController (e2e) - POST /auth/resend-link', () => {
   it('-> 400 when email invalid', async () => {
     await request(app.getHttpServer())
       .post('/auth/resend-link')
-      .send({ full_name: 'Muhammad Hashir', email: 'not-an-email' })
+      .send({ email: 'not-an-email' })
       .expect(400);
 
     expect(postgresQueryMock).not.toHaveBeenCalled();
@@ -163,7 +163,6 @@ describe('AuthController (e2e) - POST /auth/resend-link', () => {
     expect(sendOtpVerificationEmailMock).toHaveBeenCalledWith(
       expect.objectContaining({
         email: validPayload.email,
-        full_name: validPayload.full_name,
         expires_in_minutes: 15,
         otp: expect.stringMatching(/^\d{4}$/),
       }),

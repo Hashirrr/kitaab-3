@@ -26,16 +26,18 @@ describe('AuthController (e2e) - POST /auth/signup', () => {
   const sendOtpVerificationEmailMock = jest.fn();
 
   const hmacEmailMock = jest.fn();
-  const createVaultMock = jest.fn();
-  const splitPackedBlobMock = jest.fn();
-  const encryptFieldMock = jest.fn();
 
   const validPayload = {
     anonymous_id: 'anon_123',
-    full_name: 'Muhammad Hashir',
+    full_name: Buffer.alloc(43, 1).toString('base64'),
     email: 'muhammad@example.com',
     password: 'password123',
-    recovery_key: 'recovery-key-12345',
+    key_salt: Buffer.alloc(16, 2).toString('base64'),
+    key_iv: Buffer.alloc(12, 3).toString('base64'),
+    encrypted_master_key: Buffer.alloc(48, 4).toString('base64'),
+    recovery_key_salt: Buffer.alloc(16, 5).toString('base64'),
+    recovery_key_iv: Buffer.alloc(12, 6).toString('base64'),
+    recovery_encrypted_master_key: Buffer.alloc(48, 7).toString('base64'),
     gender: 'male',
     dob: '2000-01-01',
   };
@@ -53,9 +55,6 @@ describe('AuthController (e2e) - POST /auth/signup', () => {
     postgresQueryMock.mockReset();
     sendOtpVerificationEmailMock.mockReset();
     hmacEmailMock.mockReset();
-    createVaultMock.mockReset();
-    splitPackedBlobMock.mockReset();
-    encryptFieldMock.mockReset();
     (hash as unknown as jest.Mock).mockReset();
     (hash as unknown as jest.Mock).mockResolvedValue('hashed-secret');
 
@@ -71,22 +70,6 @@ describe('AuthController (e2e) - POST /auth/signup', () => {
     });
 
     hmacEmailMock.mockReturnValue('email-hmac');
-    createVaultMock.mockReturnValue({
-      master_key: Buffer.alloc(32, 1),
-      record: {
-        wrapped_by_password: 'wrapped-pw',
-        wrapped_by_recovery: 'wrapped-rec',
-        password_salt: 'key-salt',
-        recovery_salt: 'recovery-key-salt',
-      },
-      recovery_key: null,
-    });
-    splitPackedBlobMock.mockImplementation((packed: string) =>
-      packed === 'wrapped-pw'
-        ? { iv: 'key-iv', ciphertext: 'encrypted-master-key' }
-        : { iv: 'recovery-key-iv', ciphertext: 'recovery-encrypted-master-key' },
-    );
-    encryptFieldMock.mockReturnValue('encrypted-full-name');
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -121,9 +104,6 @@ describe('AuthController (e2e) - POST /auth/signup', () => {
       .overrideProvider(EncryptionService)
       .useValue({
         hmacEmail: hmacEmailMock,
-        createVault: createVaultMock,
-        splitPackedBlob: splitPackedBlobMock,
-        encryptField: encryptFieldMock,
       })
       .compile();
 
@@ -174,13 +154,33 @@ describe('AuthController (e2e) - POST /auth/signup', () => {
     expect(postgresQueryMock).not.toHaveBeenCalled();
   });
 
-  it('-> 400 when recovery_key missing', async () => {
-    const { recovery_key: _omit, ...rest } = validPayload;
+  it('-> 400 when full_name is not encrypted', async () => {
+    for (const full_name of ['Muhammad Hashir', 'Muhammad']) {
+      await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send({ ...validPayload, full_name })
+        .expect(400);
+    }
 
+    expect(postgresQueryMock).not.toHaveBeenCalled();
+  });
+
+  it('-> 400 when the recovery key itself is sent', async () => {
     await request(app.getHttpServer())
       .post('/auth/signup')
-      .send(rest)
+      .send({ ...validPayload, recovery_key: 'recovery-key-12345' })
       .expect(400);
+
+    expect(postgresQueryMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['key_salt', 'key_iv', 'encrypted_master_key', 'recovery_key_salt', 'recovery_key_iv', 'recovery_encrypted_master_key'])('-> 400 when %s missing or malformed', async (field) => {
+    for (const value of [undefined, 'short']) {
+      await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send({ ...validPayload, [field]: value })
+        .expect(400);
+    }
 
     expect(postgresQueryMock).not.toHaveBeenCalled();
   });
@@ -333,15 +333,15 @@ describe('AuthController (e2e) - POST /auth/signup', () => {
     expect(insertCall[1]).toEqual([
       'email-hmac',
       'hashed-secret',
-      'encrypted-full-name',
+      validPayload.full_name,
       validPayload.gender,
       validPayload.dob,
-      'key-salt',
-      'key-iv',
-      'encrypted-master-key',
-      'recovery-key-salt',
-      'recovery-key-iv',
-      'recovery-encrypted-master-key',
+      validPayload.key_salt,
+      validPayload.key_iv,
+      validPayload.encrypted_master_key,
+      validPayload.recovery_key_salt,
+      validPayload.recovery_key_iv,
+      validPayload.recovery_encrypted_master_key,
       validPayload.anonymous_id,
     ]);
 
@@ -352,13 +352,10 @@ describe('AuthController (e2e) - POST /auth/signup', () => {
     expect(ttl).toBe(15 * 60);
 
     expect(sendOtpVerificationEmailMock).toHaveBeenCalledTimes(1);
-    expect(sendOtpVerificationEmailMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        email: validPayload.email,
-        full_name: validPayload.full_name,
-        otp: expect.stringMatching(/^\d{4}$/),
-        expires_in_minutes: 15,
-      }),
-    );
+    expect(sendOtpVerificationEmailMock).toHaveBeenCalledWith({
+      email: validPayload.email,
+      otp: expect.stringMatching(/^\d{4}$/),
+      expires_in_minutes: 15,
+    });
   });
 });

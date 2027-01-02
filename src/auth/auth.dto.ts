@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsString, MinLength, IsBoolean, IsDateString, IsIn, Length, Matches, IsEmail, IsOptional } from 'class-validator';
+import { IsNotEmpty, IsString, MinLength, IsBoolean, IsDateString, IsIn, Length, Matches, IsEmail, IsBase64 } from 'class-validator';
 
 export class ChangePasswordDto {
   @IsString()
@@ -18,10 +18,6 @@ export class EmailVerifyQueryDto {
 }
 
 export class ForgotPasswordDto {
-  @IsString()
-  @IsNotEmpty()
-  full_name: string;
-
   @IsEmail()
   @IsNotEmpty()
   email: string;
@@ -55,11 +51,6 @@ export class OtpVerifyDto {
 }
 
 export class ResendLinkDto {
-  @IsString()
-  @IsNotEmpty()
-  @IsOptional()
-  full_name?: string;
-
   @IsEmail()
   @IsNotEmpty()
   email: string;
@@ -85,8 +76,9 @@ export class SignupDto {
   @IsNotEmpty()
   anonymous_id: string;
 
-  @IsString()
-  @IsNotEmpty()
+  // Encrypted in the browser: IV (12 bytes) + tag (16 bytes) + text, so it can never be shorter than this
+  @IsBase64()
+  @MinLength(40)
   full_name: string;
 
   @IsEmail()
@@ -104,10 +96,30 @@ export class SignupDto {
   @IsDateString()
   dob: string;
 
-  @IsString()
-  @IsNotEmpty()
-  @MinLength(8)
-  recovery_key: string;
+  // The master key is made in the browser and only arrives locked, once by the password and once by the recovery key
+  @IsBase64()
+  @Length(24, 24)
+  key_salt: string;
+
+  @IsBase64()
+  @Length(16, 16)
+  key_iv: string;
+
+  @IsBase64()
+  @Length(64, 64)
+  encrypted_master_key: string;
+
+  @IsBase64()
+  @Length(24, 24)
+  recovery_key_salt: string;
+
+  @IsBase64()
+  @Length(16, 16)
+  recovery_key_iv: string;
+
+  @IsBase64()
+  @Length(64, 64)
+  recovery_encrypted_master_key: string;
 }
 
 export class update2faDto {

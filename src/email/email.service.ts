@@ -35,11 +35,10 @@ export class EmailService {
 
   async sendOtpVerificationEmail(body: SendOtpVerificationEmailBody): Promise<void> {
     this.loggerService.log('sendOtpVerificationEmail {helper}');
-    const { email, full_name, otp, expires_in_minutes } = body;
+    const { email, otp, expires_in_minutes } = body;
     const template_path = join(process.cwd(), 'src', 'templates', 'otp-verification.html');
     const template = await readFile(template_path, 'utf-8');
     const html = template
-      .replaceAll('{{greeting}}', full_name ? `Hi ${full_name},` : 'Hi,')
       .replaceAll('{{expiresInMinutes}}', String(expires_in_minutes))
       .replaceAll('{{otp}}', otp);
     await this.sendEmail(
@@ -51,7 +50,7 @@ export class EmailService {
 
   async sendPasswordResetEmail(body: SendPasswordResetEmailBody): Promise<void> {
     this.loggerService.log('sendPasswordResetEmail {helper}');
-    const { email, full_name, reset_link, expires_in_minutes } = body;
+    const { email, reset_link, expires_in_minutes } = body;
     const template_path = join(process.cwd(), 'src', 'templates', 'password-reset.html');
     const template = await readFile(template_path, 'utf-8');
     let reset_action: string;
@@ -61,7 +60,6 @@ export class EmailService {
       reset_action = '<p style="margin:0;font-size:13px;color:#505050;">If you still need access, try requesting another reset from the app.</p>';
     }
     const html = template
-      .replaceAll('{{name}}', full_name)
       .replaceAll('{{expiresInMinutes}}', String(expires_in_minutes))
       .replaceAll('{{resetAction}}', reset_action);
     await this.sendEmail(

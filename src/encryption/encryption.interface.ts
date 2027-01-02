@@ -13,17 +13,6 @@ export interface VaultRecordInterface {
   kdf: VaultKdfParamsInterface;
 }
 
-export interface CreateVaultBodyInterface {
-  password: string;
-  recovery_secret?: string;
-}
-
-export interface CreateVaultResultInterface {
-  master_key: Buffer;
-  recovery_key: string | null;
-  record: VaultRecordInterface;
-}
-
 export interface SplitPackedBlobResultInterface {
   iv: string;
   ciphertext: string;
@@ -62,11 +51,6 @@ export interface WrappedMasterKeyResultInterface {
   key_iv: string;
   key_salt: string;
   encrypted_master_key: string;
-}
-
-export interface EncryptFieldBodyInterface {
-  plaintext: string;
-  master_key: Buffer;
 }
 
 export interface DecryptFieldBodyInterface {

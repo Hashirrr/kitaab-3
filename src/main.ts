@@ -31,7 +31,10 @@ async function bootstrap(): Promise<void> {
       'https://kitaab-1.vercel.app',
       'https://kitaab-2.vercel.app',
       'https://kitaab-3.vercel.app',
-      'https://backoffice.kitaab.me'
+      'https://backoffice.kitaab.me',
+      // The phone app (Android, then iPhone)
+      'https://localhost',
+      'capacitor://localhost'
     ],
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],

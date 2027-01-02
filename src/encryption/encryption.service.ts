@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Logger } from '../logger/logger.service';
 import { randomBytes, scryptSync, createCipheriv, createDecipheriv, createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { VaultRecordInterface, CreateVaultBodyInterface, CreateVaultResultInterface, UnlockWithPasswordBodyInterface, UnlockWithRecoveryKeyBodyInterface, UnlockMasterKeyWithPasswordBodyInterface, UnlockMasterKeyWithRecoveryKeyBodyInterface, WrapMasterKeyWithPasswordBodyInterface, WrappedMasterKeyResultInterface, EncryptFieldBodyInterface, DecryptFieldBodyInterface, ChangePasswordBodyInterface, RotateRecoveryKeyBodyInterface, RotateRecoveryKeyResultInterface, SplitPackedBlobResultInterface } from './encryption.interface';
+import { VaultRecordInterface, UnlockWithPasswordBodyInterface, UnlockWithRecoveryKeyBodyInterface, UnlockMasterKeyWithPasswordBodyInterface, UnlockMasterKeyWithRecoveryKeyBodyInterface, WrapMasterKeyWithPasswordBodyInterface, WrappedMasterKeyResultInterface, DecryptFieldBodyInterface, ChangePasswordBodyInterface, RotateRecoveryKeyBodyInterface, RotateRecoveryKeyResultInterface, SplitPackedBlobResultInterface } from './encryption.interface';
 
 const SCRYPT_N = 2 ** 16;
 const SCRYPT_R = 8;
@@ -12,7 +12,6 @@ const KEY_LEN = 32;
 const SALT_LEN = 16;
 const IV_LEN = 12;
 const TAG_LEN = 16;
-const MASTER_KEY_LEN = 32;
 const RECOVERY_KEY_LEN = 32;
 
 @Injectable()
@@ -35,38 +34,6 @@ export class EncryptionService {
     return createHmac('sha256', hmac_key)
       .update(email.trim().toLowerCase())
       .digest('base64');
-  }
-
-  createVault(body: CreateVaultBodyInterface): CreateVaultResultInterface {
-    this.loggerService.log('createVault {encryption}');
-    const { password, recovery_secret } = body;
-    if (typeof password !== 'string' || password.length === 0) {
-      throw new Error('Password is required.');
-    }
-    const provided_recovery = typeof recovery_secret === 'string' && recovery_secret.length > 0;
-    const effective_recovery_secret = provided_recovery
-      ? (recovery_secret as string)
-      : randomBytes(RECOVERY_KEY_LEN).toString('base64');
-    const master_key = randomBytes(MASTER_KEY_LEN);
-    const password_salt = randomBytes(SALT_LEN);
-    const recovery_salt = randomBytes(SALT_LEN);
-    const password_kek = this.deriveKey(password, password_salt);
-    const recovery_kek = this.deriveKey(effective_recovery_secret, recovery_salt);
-    const wrapped_by_password = this.aesGcmEncrypt(password_kek, master_key);
-    const wrapped_by_recovery = this.aesGcmEncrypt(recovery_kek, master_key);
-    password_kek.fill(0);
-    recovery_kek.fill(0);
-    return {
-      record: {
-        kdf: { algorithm: 'scrypt', N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P },
-        password_salt: password_salt.toString('base64'),
-        recovery_salt: recovery_salt.toString('base64'),
-        wrapped_by_password,
-        wrapped_by_recovery
-      },
-      master_key,
-      recovery_key: provided_recovery ? null : effective_recovery_secret
-    };
   }
 
   splitPackedBlob(packed: string): SplitPackedBlobResultInterface {
@@ -164,12 +131,6 @@ export class EncryptionService {
     } finally {
       kek.fill(0);
     }
-  }
-
-  encryptField(body: EncryptFieldBodyInterface): string {
-    this.loggerService.log('encryptField {encryption}');
-    const { master_key, plaintext } = body;
-    return this.aesGcmEncrypt(master_key, Buffer.from(String(plaintext), 'utf8'));
   }
 
   decryptField(body: DecryptFieldBodyInterface): string {
